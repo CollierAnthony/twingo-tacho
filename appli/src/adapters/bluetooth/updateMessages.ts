@@ -26,7 +26,7 @@ const PHASES = ['idle', 'waiting-for-button', 'receiving', 'installed'] as const
 const FAILURES: Record<number, InstallFailure> = {
   1: 'button-not-pressed',
   2: 'too-large',
-  3: 'interrupted',
+  3: 'stalled',
   4: 'write-failed',
   5: 'invalid-program',
 };

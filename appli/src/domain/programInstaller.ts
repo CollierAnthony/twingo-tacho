@@ -11,6 +11,7 @@ export type InstallFailure =
   | 'button-not-pressed'
   | 'too-large'
   | 'interrupted'
+  | 'stalled'
   | 'write-failed'
   | 'invalid-program'
   | 'not-reconnected'
