@@ -1,0 +1,56 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+
+#include "shift_light.h"
+
+// Réglage des voyants, choisi sur le téléphone. Il ne suppose rien de la voiture.
+
+// Les numéros sont gardés en mémoire et envoyés au téléphone : ne pas les renuméroter.
+enum class ShiftProfile : uint8_t {
+  Road = 0,
+  StandstillTest = 1,  // à l'arrêt, sans faire hurler le moteur
+};
+
+constexpr uint16_t MIN_SHIFT_RPM = 3000;
+constexpr uint16_t MAX_SHIFT_RPM = 9000;
+constexpr uint16_t DEFAULT_SHIFT_RPM = 5500;  // la Twingo 1.2 de 60 ch
+
+struct ShiftSettings {
+  ShiftProfile profile = ShiftProfile::Road;
+  // Le régime où passer la vitesse : tout clignote. Les voyants d'avant s'en déduisent.
+  uint16_t shiftRpm = DEFAULT_SHIFT_RPM;
+};
+
+constexpr bool operator==(const ShiftSettings& a, const ShiftSettings& b) {
+  return a.profile == b.profile && a.shiftRpm == b.shiftRpm;
+}
+
+constexpr ShiftThresholds thresholdsFor(const ShiftSettings& settings) {
+  if (settings.profile == ShiftProfile::StandstillTest) {
+    return {1200, 1600, 2000, 2400, 2800, 3200};
+  }
+  // De plus en plus serrés : on sent venir le changement de vitesse.
+  constexpr std::array<uint8_t, LAMP_COUNT> PERCENTS = {73, 80, 85, 91, 95, 100};
+  ShiftThresholds thresholds{};
+  for (size_t i = 0; i < LAMP_COUNT; i++) {
+    thresholds[i] = static_cast<uint16_t>(settings.shiftRpm * PERCENTS[i] / 100);
+  }
+  return thresholds;
+}
+
+constexpr std::optional<ShiftProfile> shiftProfileFrom(uint8_t number) {
+  if (number > static_cast<uint8_t>(ShiftProfile::StandstillTest)) {
+    return std::nullopt;
+  }
+  return static_cast<ShiftProfile>(number);
+}
+
+constexpr std::optional<uint16_t> shiftRpmFrom(uint16_t rpm) {
+  if (rpm < MIN_SHIFT_RPM || rpm > MAX_SHIFT_RPM) {
+    return std::nullopt;
+  }
+  return rpm;
+}

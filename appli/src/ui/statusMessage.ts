@@ -11,7 +11,7 @@ const FAILURE_MESSAGES: Record<TachometerFailure, string> = {
   'link-lost': 'Liaison perdue avec l’ESP32.',
 };
 
-export function statusMessage(tachometer: Tachometer, engine: Engine, shiftProfile: ShiftProfile | null): string {
+export function statusMessage(tachometer: Tachometer, engine: Engine, shiftProfile?: ShiftProfile): string {
   switch (tachometer.status) {
     case 'idle':
       return engine.name;

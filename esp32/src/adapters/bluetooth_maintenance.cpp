@@ -23,8 +23,8 @@ constexpr uint16_t LINK_TIMEOUT = 500;
 
 class Commands : public BLECharacteristicCallbacks {
  public:
-  Commands(FirmwareUpdate& update, std::atomic<ShiftProfile>& shiftProfile, BLEServer& server)
-      : update(update), shiftProfile(shiftProfile), server(server) {}
+  Commands(FirmwareUpdate& update, std::atomic<ShiftSettings>& shiftSettings, BLEServer& server)
+      : update(update), shiftSettings(shiftSettings), server(server) {}
 
   void onWrite(BLECharacteristic* characteristic, esp_ble_gatts_cb_param_t* param) override {
     const auto command = decodeMaintenanceCommand(characteristic->getData(), characteristic->getLength());
@@ -40,14 +40,25 @@ class Commands : public BLECharacteristicCallbacks {
         update.cancel(param->write.conn_id);
         break;
       case MaintenanceCommand::Kind::ChooseShiftProfile:
-        shiftProfile = command->shiftProfile;
+        change([&](ShiftSettings& settings) { settings.profile = command->shiftProfile; });
+        break;
+      case MaintenanceCommand::Kind::ChooseShiftRpm:
+        change([&](ShiftSettings& settings) { settings.shiftRpm = command->shiftRpm; });
         break;
     }
   }
 
  private:
+  // Le Bluetooth est seul à écrire ce réglage : rien ne s'intercale entre la lecture et l'écriture.
+  template <typename Change>
+  void change(Change apply) {
+    ShiftSettings settings = shiftSettings;
+    apply(settings);
+    shiftSettings = settings;
+  }
+
   FirmwareUpdate& update;
-  std::atomic<ShiftProfile>& shiftProfile;
+  std::atomic<ShiftSettings>& shiftSettings;
   BLEServer& server;
 };
 
@@ -73,13 +84,13 @@ void BluetoothMaintenance::addTo(BLEServer& server) {
   service->createCharacteristic(DESCRIPTION_UUID, BLECharacteristic::PROPERTY_READ)
       ->setCallbacks(new TextOnDemand([this] {
         onDescriptionRead();
-        return describeDevice(programName, programVersion, shiftProfile);
+        return describeDevice(programName, programVersion, shiftSettings);
       }));
 
   commands = service->createCharacteristic(
       COMMANDS_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_NOTIFY);
   commands->addDescriptor(new BLE2902());
-  commands->setCallbacks(new Commands(update, shiftProfile, server));
+  commands->setCallbacks(new Commands(update, shiftSettings, server));
 
   service->createCharacteristic(PROGRAM_DATA_UUID, BLECharacteristic::PROPERTY_WRITE)
       ->setCallbacks(new ProgramData(update));

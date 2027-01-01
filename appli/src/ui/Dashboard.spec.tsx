@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { TWINGO_60 } from '../domain/engine';
 import type { PublishedProgram } from '../domain/program';
 import { InstallError, type InstallOptions, type ProgramCatalogue, type ProgramInstaller } from '../domain/programInstaller';
-import type { ShiftProfile, ShiftSettings } from '../domain/shiftSettings';
+import type { ShiftProfile, ShiftSettings, ShiftSettingsStore } from '../domain/shiftSettings';
 import { TachometerError, type TachometerListener, type TachometerSource } from '../domain/tachometerSource';
 import { Dashboard } from './Dashboard';
 
@@ -42,16 +42,22 @@ class FakeInstaller implements ProgramInstaller {
   }
 }
 
-class FakeShiftSettings implements ShiftSettings {
-  profile: ShiftProfile | null = 'road';
+class FakeShiftSettings implements ShiftSettingsStore {
+  saved: ShiftSettings | null = { profile: 'road', shiftRpm: 5500 };
   isLinkCut = false;
 
-  async readProfile() {
-    return this.profile;
+  async read() {
+    return this.saved;
   }
   async chooseProfile(profile: ShiftProfile) {
+    this.save({ profile });
+  }
+  async chooseShiftRpm(shiftRpm: number) {
+    this.save({ shiftRpm });
+  }
+  private save(change: Partial<ShiftSettings>) {
     if (this.isLinkCut) throw new Error('liaison coupée');
-    this.profile = profile;
+    if (this.saved) this.saved = { ...this.saved, ...change };
   }
 }
 
@@ -146,10 +152,32 @@ describe('Voyants', () => {
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Route' }).checked).toBe(true);
 
     await userEvent.click(screen.getByRole('radio', { name: 'Test à l’arrêt' }));
-    expect(source.board.shiftSettings.profile).toBe('standstill-test');
+    expect(source.board.shiftSettings.saved?.profile).toBe('standstill-test');
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Test à l’arrêt' }).checked).toBe(true);
     act(() => source.listener.onReading({ kind: 'rpm', rpm: 850, litLamps: 0 }));
     expect(screen.getByRole('status').textContent).toContain('test à l’arrêt');
+  });
+
+  it('règle le régime où passer la vitesse, et l’échelle suit', async () => {
+    const source = await connect();
+    expect(screen.queryByText('8')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
+    const shiftRpm = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Passer la vitesse à' });
+    expect(shiftRpm.value).toBe('5500');
+
+    await userEvent.selectOptions(shiftRpm, '7000 tr/min');
+    expect(source.board.shiftSettings.saved?.shiftRpm).toBe(7000);
+    expect(shiftRpm.value).toBe('7000');
+    expect(screen.getByText('8')).toBeTruthy();
+  });
+
+  it('ne propose pas ce régime si le programme en place ne sait pas le régler', async () => {
+    const source = new FakeSource();
+    source.board.shiftSettings.saved = { profile: 'road', shiftRpm: null };
+    await connect(source);
+    await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
+    expect(screen.getByRole('radio', { name: 'Route' })).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('garde l’ancien réglage si la liaison est coupée', async () => {
@@ -163,7 +191,7 @@ describe('Voyants', () => {
 
   it('ne propose rien quand le programme en place ne sait pas en changer', async () => {
     const source = new FakeSource();
-    source.board.shiftSettings.profile = null;
+    source.board.shiftSettings.saved = null;
     await connect(source);
     await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
     expect(screen.queryByRole('radio')).toBeNull();

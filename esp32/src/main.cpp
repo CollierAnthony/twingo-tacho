@@ -64,12 +64,12 @@ void loop() {
 #include "adapters/boot_button.h"
 #include "adapters/led_bar.h"
 #include "adapters/ota_firmware_storage.h"
-#include "adapters/shift_profile_memory.h"
+#include "adapters/shift_settings_memory.h"
 #include "domain/exchange_log.h"
 #include "domain/firmware_update.h"
 #include "domain/rpm_monitor.h"
 #include "domain/shift_light.h"
-#include "domain/shift_profile.h"
+#include "domain/shift_settings.h"
 
 // Deux tâches en parallèle, pour que les LED et le téléphone restent fluides
 // pendant que l'ESP32 attend la voiture :
@@ -109,18 +109,18 @@ constexpr uint32_t MAX_SILENCE_MS = 300;
 constexpr uint32_t PAUSE_BEFORE_RESTART_MS = 1000;
 
 // Choisi sur le téléphone. Le Bluetooth l'écrit et loop l'applique, d'où l'atomic.
-std::atomic<ShiftProfile> shiftProfile{ShiftProfile::Road};
-ShiftProfileMemory shiftProfileMemory;
+std::atomic<ShiftSettings> shiftSettings{ShiftSettings{}};
+ShiftSettingsMemory shiftSettingsMemory;
 
 RpmMonitor monitor;
-ShiftLight shiftLight(thresholdsFor(ShiftProfile::Road));
+ShiftLight shiftLight(thresholdsFor(ShiftSettings{}));
 LedBar ledBar(LAMP_PINS);
 BluetoothTachometer bluetoothTachometer(exchangeLog);
 
 BootButton bootButton;
 OtaFirmwareStorage firmwareStorage;
 FirmwareUpdate firmwareUpdate(firmwareStorage);
-BluetoothMaintenance bluetoothMaintenance(firmwareUpdate, shiftProfile, PROGRAM_NAME, DISPLAYED_VERSION,
+BluetoothMaintenance bluetoothMaintenance(firmwareUpdate, shiftSettings, PROGRAM_NAME, DISPLAYED_VERSION,
                                           keepRunningProgram);
 
 void readEngine(void*) {
@@ -136,16 +136,16 @@ void readEngine(void*) {
   }
 }
 
-void followShiftProfile() {
-  static ShiftProfile appliedProfile = ShiftProfile::Road;
+void followShiftSettings() {
+  static ShiftSettings applied;
 
-  const ShiftProfile chosenProfile = shiftProfile;
-  if (chosenProfile == appliedProfile) {
+  const ShiftSettings chosen = shiftSettings;
+  if (chosen == applied) {
     return;
   }
-  appliedProfile = chosenProfile;
-  shiftLight.use(thresholdsFor(chosenProfile));
-  shiftProfileMemory.save(chosenProfile);
+  applied = chosen;
+  shiftLight.use(thresholdsFor(chosen));
+  shiftSettingsMemory.save(chosen);
 }
 
 void publishTachometer(uint32_t nowMs) {
@@ -186,7 +186,7 @@ void followUpdate(uint32_t nowMs) {
 void setup() {
   Serial.begin(MONITOR_BAUD);
   Serial.printf("Programme %s, version %s\n", PROGRAM_NAME, DISPLAYED_VERSION);
-  shiftProfile = shiftProfileMemory.load();
+  shiftSettings = shiftSettingsMemory.load();
   bootButton.begin();
   ledBar.begin();
   ledBar.playStartupSweep();
@@ -204,7 +204,7 @@ void setup() {
 
 void loop() {
   const uint32_t nowMs = millis();
-  followShiftProfile();
+  followShiftSettings();
   publishTachometer(nowMs);
   followUpdate(nowMs);
   delay(10);

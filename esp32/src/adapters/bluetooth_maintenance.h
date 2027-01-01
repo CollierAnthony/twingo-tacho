@@ -7,17 +7,17 @@
 #include <string>
 
 #include "../domain/firmware_update.h"
-#include "../domain/shift_profile.h"
+#include "../domain/shift_settings.h"
 
 // Dit quel programme tourne, règle les voyants et reçoit le programme suivant.
 // C'est le seul service où un appareil peut écrire. Installer un programme suit les
-// règles de FirmwareUpdate ; choisir les voyants est libre, car sans danger.
+// règles de FirmwareUpdate ; régler les voyants est libre, car sans danger.
 class BluetoothMaintenance {
  public:
-  BluetoothMaintenance(FirmwareUpdate& update, std::atomic<ShiftProfile>& shiftProfile, std::string programName,
-                       std::string programVersion, std::function<void()> onDescriptionRead)
+  BluetoothMaintenance(FirmwareUpdate& update, std::atomic<ShiftSettings>& shiftSettings,
+                       std::string programName, std::string programVersion, std::function<void()> onDescriptionRead)
       : update(update),
-        shiftProfile(shiftProfile),
+        shiftSettings(shiftSettings),
         programName(std::move(programName)),
         programVersion(std::move(programVersion)),
         onDescriptionRead(std::move(onDescriptionRead)) {}
@@ -27,7 +27,7 @@ class BluetoothMaintenance {
 
  private:
   FirmwareUpdate& update;
-  std::atomic<ShiftProfile>& shiftProfile;
+  std::atomic<ShiftSettings>& shiftSettings;
   std::string programName;
   std::string programVersion;
   std::function<void()> onDescriptionRead;
