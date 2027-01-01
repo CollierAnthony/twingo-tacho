@@ -1,0 +1,99 @@
+# Sur une demande de fusion : teste et compile tout.
+# Une fois fusionné dans main : met aussi en ligne l'appli et les programmes de l'ESP32.
+name: Tester et publier
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  esp32:
+    name: Programmes de l'ESP32
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: esp32
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # l'historique sert à numéroter la version
+
+      - name: Tests, sans carte ni voiture
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -Isrc test/host_test.cpp src/domain/*.cpp -o /tmp/host_test
+          /tmp/host_test
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: platformio-${{ hashFiles('esp32/platformio.ini') }}
+      - run: pip install platformio==6.2.0
+
+      # La version ne change que si le dossier esp32 change : retoucher l'appli
+      # ne propose pas de mise à jour inutile.
+      - name: Numéroter la version
+        run: echo "PROGRAM_VERSION=$(git log -1 --format=%cs-%h -- .)" >> "$GITHUB_ENV"
+      - name: Compiler
+        run: pio run -e voiture -e voiture_arret -e table -e interface
+      - name: Préparer le catalogue
+        run: python scripts/export_programs.py "$RUNNER_TEMP/programmes"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programmes
+          path: ${{ runner.temp }}/programmes
+
+  appli:
+    name: Appli
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: appli
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: appli/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appli
+          path: appli/dist
+
+  publier:
+    name: Mise en ligne
+    if: github.event_name == 'push'
+    needs: [esp32, appli]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: appli
+          path: site
+      - uses: actions/download-artifact@v8
+        with:
+          name: programmes
+          path: site/programmes
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
