@@ -8,8 +8,11 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const isOwnFile = new URL(event.request.url).origin === self.location.origin;
-  if (event.request.method !== 'GET' || !isOwnFile) return;
+  const { origin, pathname } = new URL(event.request.url);
+  const isOwnFile = origin === self.location.origin;
+  // Un programme de l'ESP32 et son catalogue vont ensemble : pas de copie qui vieillit.
+  const isProgram = pathname.includes('/programmes/');
+  if (event.request.method !== 'GET' || !isOwnFile || isProgram) return;
   event.respondWith(fetchThenRemember(event.request));
 });
 
