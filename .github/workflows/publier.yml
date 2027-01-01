@@ -41,7 +41,7 @@ jobs:
       - name: Numéroter la version
         run: echo "PROGRAM_VERSION=$(git log -1 --format=%cs-%h -- .)" >> "$GITHUB_ENV"
       - name: Compiler
-        run: pio run -e voiture -e voiture_arret -e table -e interface
+        run: pio run -e voiture -e table -e interface
       - name: Préparer le catalogue
         run: python scripts/export_programs.py "$RUNNER_TEMP/programmes"
       - uses: actions/upload-artifact@v7

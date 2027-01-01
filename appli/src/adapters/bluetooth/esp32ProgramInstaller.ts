@@ -5,13 +5,14 @@ import {
   type ProgramInstaller,
 } from '../../domain/programInstaller';
 import type { Esp32Connection } from './esp32Connection';
-import { PROGRAM, UPDATE_CONTROL, UPDATE_DATA } from './gattProfile';
+import { COMMANDS, DESCRIPTION, PROGRAM_DATA } from './gattProfile';
 import {
+  decodeDeviceDescription,
   decodeUpdateStatus,
   encodeUpdateCancel,
   encodeUpdateRequest,
   type UpdateStatus,
-} from './updateMessages';
+} from './maintenanceMessages';
 
 // Avec les 7 octets d'en-tête, un morceau remplit exactement deux paquets radio de 251 octets.
 const CHUNK_BYTES = 495;
@@ -21,9 +22,8 @@ export class Esp32ProgramInstaller implements ProgramInstaller {
   constructor(private readonly connection: Esp32Connection) {}
 
   async readInstalledProgram(): Promise<Program | null> {
-    if (!(await this.connection.has(PROGRAM.service))) return null;
-    const [name = '', version = ''] = (await this.connection.readText(PROGRAM)).split('\n');
-    return { name, version };
+    if (!(await this.connection.has(DESCRIPTION.service))) return null;
+    return decodeDeviceDescription(await this.connection.readText(DESCRIPTION)).program;
   }
 
   async install(binary: Uint8Array, { onStep, signal }: InstallOptions): Promise<Program | null> {
@@ -31,7 +31,7 @@ export class Esp32ProgramInstaller implements ProgramInstaller {
       await this.send(binary, { onStep, signal });
     } catch (error) {
       if (signal.aborted) {
-        await this.connection.write(UPDATE_CONTROL, encodeUpdateCancel()).catch(() => undefined);
+        await this.connection.write(COMMANDS, encodeUpdateCancel()).catch(() => undefined);
         throw new InstallError('cancelled', { cause: error });
       }
       if (error instanceof InstallError) throw error;
@@ -60,9 +60,9 @@ export class Esp32ProgramInstaller implements ProgramInstaller {
     linkCut.catch(() => undefined);
 
     try {
-      await this.connection.subscribe(UPDATE_CONTROL, (frame) => status.update(decodeUpdateStatus(frame)));
+      await this.connection.subscribe(COMMANDS, (frame) => status.update(decodeUpdateStatus(frame)));
       onStep({ kind: 'waiting-for-button' });
-      await this.connection.write(UPDATE_CONTROL, encodeUpdateRequest(binary.length));
+      await this.connection.write(COMMANDS, encodeUpdateRequest(binary.length));
       await Promise.race([
         status.reaches('receiving', signal),
         linkCut.then(() => {
@@ -74,7 +74,7 @@ export class Esp32ProgramInstaller implements ProgramInstaller {
         signal.throwIfAborted();
         status.throwIfFailed();
         onStep({ kind: 'sending', progress: offset / binary.length });
-        await this.connection.write(UPDATE_DATA, binary.slice(offset, offset + CHUNK_BYTES));
+        await this.connection.write(PROGRAM_DATA, binary.slice(offset, offset + CHUNK_BYTES));
       }
       onStep({ kind: 'sending', progress: 1 });
 

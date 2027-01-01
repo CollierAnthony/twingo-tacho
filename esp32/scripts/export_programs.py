@@ -1,6 +1,6 @@
 """Rassemble les programmes compilés et leur catalogue, pour que l'appli puisse les proposer.
 
-    PROGRAM_VERSION=... pio run -e voiture -e voiture_arret -e table
+    PROGRAM_VERSION=... pio run -e voiture -e table
     python scripts/export_programs.py DOSSIER
 """
 

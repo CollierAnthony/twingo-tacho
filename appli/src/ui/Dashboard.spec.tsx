@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { TWINGO_60 } from '../domain/engine';
 import type { PublishedProgram } from '../domain/program';
 import { InstallError, type InstallOptions, type ProgramCatalogue, type ProgramInstaller } from '../domain/programInstaller';
+import type { ShiftProfile, ShiftSettings } from '../domain/shiftSettings';
 import { TachometerError, type TachometerListener, type TachometerSource } from '../domain/tachometerSource';
 import { Dashboard } from './Dashboard';
 
@@ -14,7 +15,7 @@ const published = (name: string, version: string): PublishedProgram => ({
 });
 
 class FakeCatalogue implements ProgramCatalogue {
-  programs = [published('voiture', 'v2'), published('voiture_arret', 'v2')];
+  programs = [published('voiture', 'v2'), published('table', 'v2')];
   async list() {
     return this.programs;
   }
@@ -24,7 +25,7 @@ class FakeCatalogue implements ProgramCatalogue {
 }
 
 class FakeInstaller implements ProgramInstaller {
-  installed: { name: string; version: string } | null = { name: 'voiture_arret', version: 'v1' };
+  installed: { name: string; version: string } | null = { name: 'voiture', version: 'v1' };
   options!: InstallOptions;
   finish!: (program: { name: string; version: string }) => void;
   fail!: (error: InstallError) => void;
@@ -41,8 +42,21 @@ class FakeInstaller implements ProgramInstaller {
   }
 }
 
+class FakeShiftSettings implements ShiftSettings {
+  profile: ShiftProfile | null = 'road';
+  isLinkCut = false;
+
+  async readProfile() {
+    return this.profile;
+  }
+  async chooseProfile(profile: ShiftProfile) {
+    if (this.isLinkCut) throw new Error('liaison coupée');
+    this.profile = profile;
+  }
+}
+
 class FakeSource implements TachometerSource {
-  programInstaller = new FakeInstaller();
+  board = { programInstaller: new FakeInstaller(), shiftSettings: new FakeShiftSettings() };
   listener!: TachometerListener;
   isStopped = false;
   refusal: TachometerError | null = null;
@@ -124,56 +138,89 @@ describe('Dashboard', () => {
   });
 });
 
+describe('Voyants', () => {
+  it('change le réglage de l’ESP32 et rappelle le mode test', async () => {
+    const source = await connect();
+    act(() => source.listener.onReading({ kind: 'rpm', rpm: 850, litLamps: 0 }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Route' }).checked).toBe(true);
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Test à l’arrêt' }));
+    expect(source.board.shiftSettings.profile).toBe('standstill-test');
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Test à l’arrêt' }).checked).toBe(true);
+    act(() => source.listener.onReading({ kind: 'rpm', rpm: 850, litLamps: 0 }));
+    expect(screen.getByRole('status').textContent).toContain('test à l’arrêt');
+  });
+
+  it('garde l’ancien réglage si la liaison est coupée', async () => {
+    const source = await connect();
+    source.board.shiftSettings.isLinkCut = true;
+    await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Test à l’arrêt' }));
+    expect(screen.getByRole('alert').textContent).toContain('pas passé');
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Route' }).checked).toBe(true);
+  });
+
+  it('ne propose rien quand le programme en place ne sait pas en changer', async () => {
+    const source = new FakeSource();
+    source.board.shiftSettings.profile = null;
+    await connect(source);
+    await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Mettre à jour voiture' })).toBeTruthy();
+  });
+});
+
 describe('Mise à jour', () => {
   it('annonce une nouvelle version, suit l’envoi et confirme', async () => {
     const source = await connect();
     await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Mettre à jour voiture_arret' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mettre à jour voiture' }));
 
-    const { programInstaller: installer } = source;
+    const installer = source.board.programInstaller;
     act(() => installer.options.onStep({ kind: 'waiting-for-button' }));
     expect(screen.getByText('Appuie sur le bouton BOOT de l’ESP32')).toBeTruthy();
     act(() => installer.options.onStep({ kind: 'sending', progress: 0.42 }));
     expect(screen.getByText(/Envoi : 42 %/)).toBeTruthy();
 
-    await act(async () => installer.finish({ name: 'voiture_arret', version: 'v2' }));
+    await act(async () => installer.finish({ name: 'voiture', version: 'v2' }));
     expect(screen.getByText(/C’est installé/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Fermer' }));
-    expect(screen.getByRole('button', { name: 'Programme' })).toBeTruthy(); // plus rien à proposer
+    expect(screen.getByRole('button', { name: 'Réglages' })).toBeTruthy(); // plus rien à proposer
   });
 
   it('permet de changer de programme', async () => {
     const source = new FakeSource();
-    source.programInstaller.installed = { name: 'voiture_arret', version: 'v2' };
+    source.board.programInstaller.installed = { name: 'voiture', version: 'v2' };
     await connect(source);
-    await userEvent.click(await screen.findByRole('button', { name: 'Programme' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Réglages' }));
     expect(screen.getByText('En place')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Installer voiture' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Installer table' })).toBeTruthy();
   });
 
   it('dit que l’ancien programme est revenu', async () => {
     const source = await connect();
     await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Mettre à jour voiture_arret' }));
-    await act(async () => source.programInstaller.finish({ name: 'voiture_arret', version: 'v1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mettre à jour voiture' }));
+    await act(async () => source.board.programInstaller.finish({ name: 'voiture', version: 'v1' }));
     expect(screen.getByRole('alert').textContent).toContain('avec l’ancien programme');
   });
 
   it('explique un échec et permet de réessayer', async () => {
     const source = await connect();
     await userEvent.click(await screen.findByRole('button', { name: 'Mise à jour' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Mettre à jour voiture_arret' }));
-    await act(async () => source.programInstaller.fail(new InstallError('button-not-pressed')));
+    await userEvent.click(screen.getByRole('button', { name: 'Mettre à jour voiture' }));
+    await act(async () => source.board.programInstaller.fail(new InstallError('button-not-pressed')));
     expect(screen.getByRole('alert').textContent).toContain('BOOT');
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
-    expect(screen.getByRole('button', { name: 'Mettre à jour voiture_arret' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mettre à jour voiture' })).toBeTruthy();
   });
 
   it('explique qu’un vieux programme doit passer une dernière fois par l’USB', async () => {
     const source = new FakeSource();
-    source.programInstaller.installed = null;
+    source.board.programInstaller.installed = null;
     await connect(source);
-    await userEvent.click(await screen.findByRole('button', { name: 'Programme' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Réglages' }));
     expect(screen.getByText(/câble\s+USB/)).toBeTruthy();
   });
 });

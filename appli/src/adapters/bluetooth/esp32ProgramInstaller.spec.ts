@@ -9,7 +9,7 @@ async function connect() {
   vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => esp32 } });
   const source = new Esp32TachometerSource();
   await source.start({ onReading: () => {}, onFailure: () => {} });
-  return { esp32, installer: source.programInstaller };
+  return { esp32, installer: source.board.programInstaller };
 }
 
 describe('Esp32ProgramInstaller', () => {
@@ -21,7 +21,7 @@ describe('Esp32ProgramInstaller', () => {
 
   it('dit quel programme tourne', async () => {
     const { installer } = await connect();
-    await expect(installer.readInstalledProgram()).resolves.toEqual({ name: 'voiture_arret', version: 'v1' });
+    await expect(installer.readInstalledProgram()).resolves.toEqual({ name: 'voiture', version: 'v1' });
   });
 
   it('reconnaît un programme d’avant les mises à jour sans fil', async () => {
@@ -43,7 +43,7 @@ describe('Esp32ProgramInstaller', () => {
 
     esp32.pressBoot();
     await vi.advanceTimersByTimeAsync(10_000);
-    await expect(installing).resolves.toEqual({ name: 'voiture_arret', version: 'v2' });
+    await expect(installing).resolves.toEqual({ name: 'voiture', version: 'v2' });
     expect(esp32.received).toEqual([...BINARY]);
     expect(steps.at(-2)).toEqual({ kind: 'sending', progress: 1 });
     expect(steps.at(-1)).toEqual({ kind: 'restarting' });

@@ -17,7 +17,7 @@ const DRIVE: readonly (readonly [atMs: number, rpm: number])[] = [
 const DRIVE_DURATION_MS = 21000;
 
 export class DemoTachometerSource implements TachometerSource {
-  readonly programInstaller = null;
+  readonly board = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   async start(listener: TachometerListener): Promise<void> {

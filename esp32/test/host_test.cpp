@@ -5,8 +5,8 @@
 #include <deque>
 #include <string>
 
+#include "adapters/maintenance_messages.h"
 #include "adapters/tachometer_frame.h"
-#include "adapters/update_messages.h"
 #include "domain/elapsed_time.h"
 #include "domain/exchange_log.h"
 #include "domain/firmware_update.h"
@@ -449,14 +449,35 @@ static void canBeCancelled() {
   CHECK(!storage.isOpen);
 }
 
-static void updateMessages() {
+static void shiftProfileChangesTheThresholds() {
+  ShiftLight light(thresholdsFor(ShiftProfile::Road));
+  CHECK(countLit(light.update(3200, 0)) == 0);
+  light.use(thresholdsFor(ShiftProfile::StandstillTest));
+  CHECK(countLit(light.update(3200, 0)) == 6);
+  light.use(thresholdsFor(ShiftProfile::Road));
+  CHECK(countLit(light.update(3200, 0)) == 0);
+
+  for (const auto profile : {ShiftProfile::Road, ShiftProfile::StandstillTest}) {
+    const ShiftThresholds thresholds = thresholdsFor(profile);
+    for (size_t i = 1; i < LAMP_COUNT; i++) CHECK(thresholds[i] > thresholds[i - 1]);
+  }
+}
+
+static void maintenanceMessages() {
   const uint8_t request[] = {0x01, 0x50, 0x48, 0x11, 0x00};
-  const auto command = decodeUpdateCommand(request, sizeof(request));
-  CHECK(command && command->kind == UpdateCommand::Kind::Request && command->size == 1132624);
+  const auto command = decodeMaintenanceCommand(request, sizeof(request));
+  CHECK(command && command->kind == MaintenanceCommand::Kind::RequestUpdate && command->programSize == 1132624);
   const uint8_t cancel[] = {0x02};
-  CHECK(decodeUpdateCommand(cancel, 1)->kind == UpdateCommand::Kind::Cancel);
-  CHECK(!decodeUpdateCommand(request, 4));
-  CHECK(!decodeUpdateCommand(request, 0));
+  CHECK(decodeMaintenanceCommand(cancel, 1)->kind == MaintenanceCommand::Kind::CancelUpdate);
+  CHECK(!decodeMaintenanceCommand(request, 4));
+  CHECK(!decodeMaintenanceCommand(request, 0));
+  const uint8_t standstill[] = {0x03, 0x01};
+  const auto choice = decodeMaintenanceCommand(standstill, 2);
+  CHECK(choice && choice->kind == MaintenanceCommand::Kind::ChooseShiftProfile);
+  CHECK(choice->shiftProfile == ShiftProfile::StandstillTest);
+  const uint8_t unknownProfile[] = {0x03, 0x02};
+  CHECK(!decodeMaintenanceCommand(unknownProfile, 2));
+  CHECK(describeDevice("voiture", "v3", ShiftProfile::StandstillTest) == "voiture\nv3\n1");
   CHECK((encodeUpdateStatus({UpdatePhase::Failed, UpdateFailure::InvalidProgram}) == std::array<uint8_t, 2>{4, 5}));
 }
 
@@ -482,6 +503,7 @@ int main() {
   survivesAnInterruption();
   toleratesAnEventNewerThanTheClockReading();
   canBeCancelled();
-  updateMessages();
+  shiftProfileChangesTheThresholds();
+  maintenanceMessages();
   std::printf("%d vérifications, tout est bon\n", checks);
 }

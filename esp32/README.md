@@ -6,17 +6,16 @@ L'ESP32 lit le régime dans la voiture et l'envoie en Bluetooth Low Energy à l'
 
 ## Les programmes
 
-Sans fil, depuis l'appli : bouton « Mise à jour » ou « Programme ».
+Sans fil, depuis l'appli : bouton « Mise à jour » ou « Réglages ».
 
 Par l'USB, dans VS Code : ouvrir le dossier `esp32`, choisir l'environnement en bas de la
 fenêtre, puis Upload. La version affichée est alors « locale ».
 
 | Environnement | Rôle |
 |---|---|
-| `voiture_arret` | le vrai régime, seuils bas (1200 à 3200 tr/min) pour tester les LED à l'arrêt |
-| `voiture` | le vrai régime, vrais seuils (4000 à 5500 tr/min) |
-| `interface` | vérifie l'étage à deux transistors, avec la pile 9 V. Par l'USB seulement |
+| `voiture` | le vrai régime, dans la voiture |
 | `table` | sans voiture, régime réglé par un potentiomètre sur D34 |
+| `interface` | vérifie l'étage à deux transistors, avec la pile 9 V. Par l'USB seulement |
 
 ## Ce que disent les LED
 
@@ -24,6 +23,15 @@ fenêtre, puis Upload. La version affichée est alors « locale ».
 - La première verte bat lentement : le calculateur ne répond pas encore.
 - Tout éteint : moteur entendu, sous le premier seuil.
 - Tout clignote : passe la vitesse.
+
+Leurs seuils se choisissent dans l'appli, bouton « Réglages » (`shift_profile.h`) :
+
+| Réglage | Seuils |
+|---|---|
+| Route | 4000 à 5500 tr/min |
+| Test à l'arrêt | 1200 à 3200 tr/min |
+
+L'ESP32 retient ce choix, même après une coupure de courant ou une mise à jour.
 
 ## Ce qui passe en Bluetooth
 
@@ -40,9 +48,17 @@ Ce service est en lecture seule.
 Dans le journal, `>` est un octet envoyé, `<` un octet reçu, `(rien)` une attente sans réponse.
 Chaque octet envoyé doit revenir aussitôt : `>C1 <C1`. Sinon, c'est l'étage qu'il faut revoir.
 
-## La mise à jour sans fil
+## L'entretien sans fil
 
-Service `b7e20001-…` : le programme en place, et la réception du suivant.
+Service `b7e20001-…` : c'est le seul où un téléphone peut écrire.
+
+| Caractéristique | Contenu |
+|---|---|
+| `b7e20002-…` | nom du programme, version, réglage des voyants, un par ligne |
+| `b7e20003-…` | commandes, et avancement de la mise à jour (`maintenance_messages.h`) |
+| `b7e20004-…` | le nouveau programme, morceau par morceau |
+
+Le réglage des voyants est libre, car sans danger. Pour installer un programme :
 
 - **Il faut appuyer sur BOOT** dans les 30 secondes. Sans quelqu'un à côté de la carte, rien ne s'écrit.
 - Seul le téléphone qui a fait la demande peut envoyer la suite.

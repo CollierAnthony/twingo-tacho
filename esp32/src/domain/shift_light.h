@@ -15,6 +15,8 @@ class ShiftLight {
  public:
   explicit ShiftLight(const ShiftThresholds& thresholds) : thresholds(thresholds) {}
 
+  void use(const ShiftThresholds& newThresholds) { thresholds = newThresholds; }
+
   // Sans régime connu, le premier voyant bat lentement : « je cherche le moteur ».
   Lamps update(std::optional<uint16_t> rpm, uint32_t nowMs);
 
