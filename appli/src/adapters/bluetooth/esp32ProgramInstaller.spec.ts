@@ -75,6 +75,21 @@ describe('Esp32ProgramInstaller', () => {
     }
   });
 
+  it('ne confond pas un abandon de l’ESP32 avec une coupure', async () => {
+    const { esp32, installer } = await connect();
+    const installing = installer.install(BINARY, {
+      onStep: (step) => {
+        if (step.kind === 'sending' && step.progress > 0) esp32.failUpdate(3);
+      },
+      signal: new AbortController().signal,
+    });
+    const stalled = expect(installing).rejects.toMatchObject({ failure: 'stalled' });
+    await vi.advanceTimersByTimeAsync(0);
+    esp32.pressBoot();
+    await stalled;
+    expect(esp32.isConnected).toBe(true);
+  });
+
   it('peut être annulé', async () => {
     const { esp32, installer } = await connect();
     const controller = new AbortController();

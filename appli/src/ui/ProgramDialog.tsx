@@ -154,6 +154,7 @@ const FAILURE_MESSAGES: Record<InstallFailure, string> = {
   'button-not-pressed': `Personne n’a appuyé sur BOOT à temps. ${OLD_ONE_STAYS}`,
   'too-large': `Le programme est trop gros pour la mémoire de l’ESP32. ${OLD_ONE_STAYS}`,
   interrupted: `La liaison a été coupée pendant l’envoi. ${OLD_ONE_STAYS}`,
+  stalled: `L’ESP32 a abandonné : il dit n’avoir plus rien reçu pendant 15 secondes. ${OLD_ONE_STAYS}`,
   'write-failed': `L’ESP32 n’a pas réussi à écrire le programme. ${OLD_ONE_STAYS}`,
   'invalid-program': `Le programme est arrivé abîmé, l’ESP32 l’a refusé. ${OLD_ONE_STAYS}`,
   'not-reconnected': 'L’ESP32 ne répond plus depuis son redémarrage. Coupe son alimentation, rebranche-le, puis reconnecte-toi.',
