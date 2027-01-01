@@ -1,32 +1,33 @@
 import type { Installation, ProgramUpdate } from '../application/useProgramUpdate';
 import { type Program, type PublishedProgram, relationTo } from '../domain/program';
 import type { InstallFailure, InstallStep } from '../domain/programInstaller';
-import { Modal } from './Modal';
 
-interface Props {
-  update: ProgramUpdate;
-  onClose(): void;
-}
-
-export function ProgramDialog({ update, onClose }: Props) {
+export function ProgramPanel({ update }: { update: ProgramUpdate }) {
   return (
-    <Modal title="Programme de l’ESP32" onClose={onClose}>
+    <section>
+      <h3 className="modal__section-title">Programme</h3>
       {update.installation.status === 'none' ? (
         <ProgramChoice update={update} />
       ) : (
         <InstallationProgress installation={update.installation} onCancel={update.cancel} onDismiss={update.dismiss} />
       )}
-    </Modal>
+    </section>
   );
 }
 
 function ProgramChoice({ update: { installed, published, install } }: { update: ProgramUpdate }) {
   if (!installed) {
     return (
-      <p>
-        Ce programme date d’avant les mises à jour sans fil. Il faut envoyer le nouveau une dernière fois par le câble
-        USB ; ensuite, tout passera par ici.
-      </p>
+      <>
+        <p>
+          Ce programme date d’avant les mises à jour sans fil. Il faut envoyer le nouveau une dernière fois par le câble
+          USB ; ensuite, tout passera par ici.
+        </p>
+        <p>
+          Tu viens de le faire ? Android a gardé l’ancienne description de la carte : coupe et rallume le Bluetooth du
+          téléphone, puis reconnecte-toi.
+        </p>
+      </>
     );
   }
 

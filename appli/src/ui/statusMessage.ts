@@ -1,6 +1,6 @@
 import type { Tachometer } from '../application/useTachometer';
 import type { Engine } from '../domain/engine';
-import type { Program } from '../domain/program';
+import type { ShiftProfile } from '../domain/shiftSettings';
 import type { TachometerFailure } from '../domain/tachometerSource';
 
 const FAILURE_MESSAGES: Record<TachometerFailure, string> = {
@@ -11,7 +11,7 @@ const FAILURE_MESSAGES: Record<TachometerFailure, string> = {
   'link-lost': 'Liaison perdue avec l’ESP32.',
 };
 
-export function statusMessage(tachometer: Tachometer, engine: Engine, program: Program | null | undefined): string {
+export function statusMessage(tachometer: Tachometer, engine: Engine, shiftProfile: ShiftProfile | null): string {
   switch (tachometer.status) {
     case 'idle':
       return engine.name;
@@ -22,8 +22,10 @@ export function statusMessage(tachometer: Tachometer, engine: Engine, program: P
     case 'failed':
       return FAILURE_MESSAGES[tachometer.failure];
     case 'running':
-      return tachometer.reading.kind === 'engine-silent'
-        ? 'Connecté à l’ESP32. J’attends le moteur : mets le contact.'
-        : ['Connecté', program?.name].filter(Boolean).join(', programme ');
+      if (tachometer.reading.kind === 'engine-silent') {
+        return 'Connecté à l’ESP32. J’attends le moteur : mets le contact.';
+      }
+      // L'ESP32 retient ce réglage : sans rappel, on prendrait la route avec.
+      return shiftProfile === 'standstill-test' ? 'Connecté. Voyants réglés pour un test à l’arrêt.' : 'Connecté';
   }
 }

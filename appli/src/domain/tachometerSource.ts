@@ -1,4 +1,4 @@
-import type { ProgramInstaller } from './programInstaller';
+import type { Board } from './board';
 
 export type TachometerReading =
   | { kind: 'engine-silent' }
@@ -34,5 +34,5 @@ export interface TachometerSource {
   stop(): void;
   readExchangeLog(): Promise<ExchangeLog>;
   /** null quand il n'y a pas de carte derrière, comme dans la démo */
-  readonly programInstaller: ProgramInstaller | null;
+  readonly board: Board | null;
 }

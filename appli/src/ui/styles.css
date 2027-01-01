@@ -62,6 +62,13 @@ body { margin: 0; color: #e6efec; color-scheme: dark; background: #20282b; font:
 .modal__title { margin: 0 0 12px; font-size: 20px; }
 .modal__actions { display: flex; gap: 12px; margin-top: 16px; }
 
+.modal__section-title { margin: 0 0 8px; padding: 0; font-size: 16px; font-weight: 600; }
+
+.shift-profiles { display: grid; gap: 4px; margin: 0 0 20px; padding: 0; border: 0; }
+.shift-profiles__item { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; min-height: 48px; cursor: pointer; }
+.shift-profiles__item input { width: 22px; height: 22px; margin: 0; accent-color: #12b5a6; }
+.shift-profiles__description { display: block; color: #9fb0ab; font-size: 15px; }
+
 .exchange-log { max-height: 60vh; margin: 0; overflow: auto; font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
 
 .programs { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }

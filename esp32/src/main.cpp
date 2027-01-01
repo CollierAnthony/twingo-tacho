@@ -2,7 +2,7 @@
 
 // Ici, on choisit seulement les pièces et les broches.
 // Le programme actif dépend de l'environnement choisi dans VS Code
-// (table, interface, voiture_arret ou voiture, voir platformio.ini).
+// (voiture, table ou interface, voir platformio.ini).
 
 constexpr uint8_t POTENTIOMETER_PIN = 34;
 constexpr uint8_t KLINE_RX_PIN = 16;  // étiquette RX2 sur la carte
@@ -56,16 +56,20 @@ void loop() {
 
 #else
 
+#include <atomic>
+
 #include "adapters/bluetooth_maintenance.h"
 #include "adapters/bluetooth_server.h"
 #include "adapters/bluetooth_tachometer.h"
 #include "adapters/boot_button.h"
 #include "adapters/led_bar.h"
 #include "adapters/ota_firmware_storage.h"
+#include "adapters/shift_profile_memory.h"
 #include "domain/exchange_log.h"
 #include "domain/firmware_update.h"
 #include "domain/rpm_monitor.h"
 #include "domain/shift_light.h"
+#include "domain/shift_profile.h"
 
 // Deux tâches en parallèle, pour que les LED et le téléphone restent fluides
 // pendant que l'ESP32 attend la voiture :
@@ -89,12 +93,6 @@ constexpr uint32_t PAUSE_BETWEEN_READINGS_MS = 100;
 // Trois vertes, deux jaunes, une rouge : six broches voisines sur la carte.
 constexpr LampPins LAMP_PINS = {32, 33, 25, 26, 27, 14};
 
-#if defined(LOW_THRESHOLDS)
-constexpr ShiftThresholds SHIFT_THRESHOLDS = {1200, 1600, 2000, 2400, 2800, 3200};
-#else
-constexpr ShiftThresholds SHIFT_THRESHOLDS = {4000, 4400, 4700, 5000, 5250, 5500};
-#endif
-
 constexpr char BLUETOOTH_NAME[] = "Twingo-ESP32";
 
 // Vide quand on compile depuis VS Code : seul GitHub numérote les versions.
@@ -110,15 +108,20 @@ constexpr uint32_t MAX_SILENCE_MS = 300;
 // Le temps que le téléphone reçoive « c'est installé ».
 constexpr uint32_t PAUSE_BEFORE_RESTART_MS = 1000;
 
+// Choisi sur le téléphone. Le Bluetooth l'écrit et loop l'applique, d'où l'atomic.
+std::atomic<ShiftProfile> shiftProfile{ShiftProfile::Road};
+ShiftProfileMemory shiftProfileMemory;
+
 RpmMonitor monitor;
-ShiftLight shiftLight(SHIFT_THRESHOLDS);
+ShiftLight shiftLight(thresholdsFor(ShiftProfile::Road));
 LedBar ledBar(LAMP_PINS);
 BluetoothTachometer bluetoothTachometer(exchangeLog);
 
 BootButton bootButton;
 OtaFirmwareStorage firmwareStorage;
 FirmwareUpdate firmwareUpdate(firmwareStorage);
-BluetoothMaintenance bluetoothMaintenance(firmwareUpdate, PROGRAM_NAME, DISPLAYED_VERSION, keepRunningProgram);
+BluetoothMaintenance bluetoothMaintenance(firmwareUpdate, shiftProfile, PROGRAM_NAME, DISPLAYED_VERSION,
+                                          keepRunningProgram);
 
 void readEngine(void*) {
   constexpr uint32_t PAUSE_DURING_UPDATE_MS = 100;
@@ -131,6 +134,18 @@ void readEngine(void*) {
     monitor.record(reading, millis());
     delay(PAUSE_BETWEEN_READINGS_MS);
   }
+}
+
+void followShiftProfile() {
+  static ShiftProfile appliedProfile = ShiftProfile::Road;
+
+  const ShiftProfile chosenProfile = shiftProfile;
+  if (chosenProfile == appliedProfile) {
+    return;
+  }
+  appliedProfile = chosenProfile;
+  shiftLight.use(thresholdsFor(chosenProfile));
+  shiftProfileMemory.save(chosenProfile);
 }
 
 void publishTachometer(uint32_t nowMs) {
@@ -171,6 +186,7 @@ void followUpdate(uint32_t nowMs) {
 void setup() {
   Serial.begin(MONITOR_BAUD);
   Serial.printf("Programme %s, version %s\n", PROGRAM_NAME, DISPLAYED_VERSION);
+  shiftProfile = shiftProfileMemory.load();
   bootButton.begin();
   ledBar.begin();
   ledBar.playStartupSweep();
@@ -188,6 +204,7 @@ void setup() {
 
 void loop() {
   const uint32_t nowMs = millis();
+  followShiftProfile();
   publishTachometer(nowMs);
   followUpdate(nowMs);
   delay(10);

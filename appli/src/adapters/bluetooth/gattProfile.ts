@@ -25,15 +25,15 @@ export const LATEST_LOG: GattAddress = {
   service: TACHOMETER_SERVICE,
   characteristic: 'b7e10004-3c5d-4f6a-9e21-54574e474f31',
 };
-export const PROGRAM: GattAddress = {
+export const DESCRIPTION: GattAddress = {
   service: MAINTENANCE_SERVICE,
   characteristic: 'b7e20002-3c5d-4f6a-9e21-54574e474f31',
 };
-export const UPDATE_CONTROL: GattAddress = {
+export const COMMANDS: GattAddress = {
   service: MAINTENANCE_SERVICE,
   characteristic: 'b7e20003-3c5d-4f6a-9e21-54574e474f31',
 };
-export const UPDATE_DATA: GattAddress = {
+export const PROGRAM_DATA: GattAddress = {
   service: MAINTENANCE_SERVICE,
   characteristic: 'b7e20004-3c5d-4f6a-9e21-54574e474f31',
 };

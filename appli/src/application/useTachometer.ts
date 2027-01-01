@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { ProgramInstaller } from '../domain/programInstaller';
+import type { Board } from '../domain/board';
 import {
   type ExchangeLog,
   TachometerError,
@@ -43,12 +43,12 @@ export function useTachometer() {
   const [tachometer, dispatch] = useReducer(reduce, { status: 'idle' });
   const activeSource = useRef<TachometerSource | null>(null);
   // Disponible une fois connecté, et gardé pendant une coupure : une mise à jour en provoque une.
-  const [programInstaller, setProgramInstaller] = useState<ProgramInstaller | null>(null);
+  const [board, setBoard] = useState<Board | null>(null);
 
   const release = useCallback(() => {
     activeSource.current?.stop();
     activeSource.current = null;
-    setProgramInstaller(null);
+    setBoard(null);
   }, []);
 
   const start = useCallback(
@@ -71,7 +71,7 @@ export function useTachometer() {
           },
           onFailure: fail,
         });
-        if (isActive()) setProgramInstaller(source.programInstaller);
+        if (isActive()) setBoard(source.board);
       } catch (error) {
         if (!(error instanceof TachometerError)) throw error;
         fail(error.failure);
@@ -100,5 +100,5 @@ export function useTachometer() {
 
   useEffect(() => release, [release]);
 
-  return { tachometer, programInstaller, start, stop, readExchangeLog };
+  return { tachometer, board, start, stop, readExchangeLog };
 }
