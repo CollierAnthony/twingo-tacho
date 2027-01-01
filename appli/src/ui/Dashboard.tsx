@@ -1,0 +1,88 @@
+import { useState } from 'react';
+import { useProgramUpdate } from '../application/useProgramUpdate';
+import { useTachometer } from '../application/useTachometer';
+import { useWakeLock } from '../application/useWakeLock';
+import type { Engine } from '../domain/engine';
+import type { ProgramCatalogue } from '../domain/programInstaller';
+import type { ExchangeLog, TachometerSource } from '../domain/tachometerSource';
+import { ExchangeLogDialog } from './ExchangeLogDialog';
+import { LcdTachometer } from './LcdTachometer';
+import { ProgramDialog } from './ProgramDialog';
+import { ShiftLight } from './ShiftLight';
+import { statusMessage } from './statusMessage';
+
+interface Props {
+  engine: Engine;
+  createCarSource(): TachometerSource;
+  createDemoSource(): TachometerSource;
+  programCatalogue: ProgramCatalogue;
+}
+
+const UNREADABLE_LOG: ExchangeLog = { wakeUp: 'Journal illisible : la liaison est coupée.', latest: '' };
+
+export function Dashboard({ engine, createCarSource, createDemoSource, programCatalogue }: Props) {
+  const { tachometer, programInstaller, start, stop, readExchangeLog } = useTachometer();
+  const programUpdate = useProgramUpdate(programInstaller, programCatalogue);
+  const [openLog, setOpenLog] = useState<ExchangeLog | null>(null);
+  const [isProgramOpen, setIsProgramOpen] = useState(false);
+
+  const isStopped = tachometer.status === 'idle' || tachometer.status === 'failed';
+  useWakeLock(!isStopped);
+
+  const reading = tachometer.status === 'running' ? tachometer.reading : null;
+  const rpm = reading?.kind === 'rpm' ? reading.rpm : null;
+  const litLamps = reading?.kind === 'rpm' ? reading.litLamps : 0;
+  const mustShift = litLamps >= engine.lampColors.length;
+
+  const connectTo = (source: TachometerSource) => {
+    setIsProgramOpen(false);
+    void start(source);
+  };
+  const showLog = async () => setOpenLog(await readExchangeLog().catch(() => UNREADABLE_LOG));
+
+  return (
+    <main className={`dashboard${mustShift ? ' dashboard--must-shift' : ''}`}>
+      <ShiftLight lampColors={engine.lampColors} litLamps={litLamps} />
+      <LcdTachometer engine={engine} rpm={rpm} />
+      <div className="dashboard__controls">
+        <p className="dashboard__status" role="status">
+          {statusMessage(tachometer, engine, programUpdate.installed)}
+        </p>
+        {isStopped ? (
+          <>
+            <button type="button" className="button" onClick={() => connectTo(createCarSource())}>
+              Connecter
+            </button>
+            <button type="button" className="button button--secondary" onClick={() => connectTo(createDemoSource())}>
+              Démo
+            </button>
+          </>
+        ) : (
+          <>
+            {programUpdate.installed !== undefined && (
+              <button
+                type="button"
+                className={`button${programUpdate.available ? '' : ' button--secondary'}`}
+                onClick={() => setIsProgramOpen(true)}
+              >
+                {programUpdate.available ? 'Mise à jour' : 'Programme'}
+              </button>
+            )}
+            {tachometer.status === 'running' && (
+              <button type="button" className="button button--secondary" onClick={() => void showLog()}>
+                Journal
+              </button>
+            )}
+            <button type="button" className="button button--secondary" onClick={stop}>
+              Arrêter
+            </button>
+          </>
+        )}
+      </div>
+      {isProgramOpen && programInstaller && (
+        <ProgramDialog update={programUpdate} onClose={() => setIsProgramOpen(false)} />
+      )}
+      {openLog && <ExchangeLogDialog log={openLog} onClose={() => setOpenLog(null)} />}
+    </main>
+  );
+}

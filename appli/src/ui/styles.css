@@ -1,0 +1,80 @@
+* { box-sizing: border-box; min-width: 0; min-height: 0; }
+html, body, #root { height: 100%; }
+body { margin: 0; color: #e6efec; color-scheme: dark; background: #20282b; font: 16px/1.45 system-ui, sans-serif; }
+
+.dashboard {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(12px, 3vmin, 28px);
+  height: 100%;
+  padding: clamp(16px, 4vmin, 40px);
+}
+.dashboard--must-shift { background: #5c100c; }
+.dashboard__controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; }
+.dashboard__status { flex: 260px; margin: 0; color: #9fb0ab; }
+.dashboard--must-shift .dashboard__status { color: #e6efec; }
+
+.shift-light { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: clamp(6px, 1.6vmin, 14px); height: clamp(44px, 13vmin, 96px); }
+.shift-light__lamp { background: #2c3639; border-radius: 6px; }
+.shift-light__lamp--lit.shift-light__lamp--green { background: #35e06f; }
+.shift-light__lamp--lit.shift-light__lamp--orange { background: #ff9d1e; }
+.shift-light__lamp--lit.shift-light__lamp--red { background: #ff3b30; }
+.shift-light--must-shift { animation: 0.2s step-end infinite must-shift; }
+@keyframes must-shift { 50% { opacity: 0.12; } }
+
+.lcd {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) clamp(20px, 6vmin, 48px) auto auto;
+  align-content: center;
+  gap: clamp(6px, 1.6vmin, 14px);
+  padding: clamp(16px, 4vmin, 36px);
+  color: #7df5cf;
+  background: #0b1714;
+  border: 2px solid #303b3f;
+  border-radius: 18px;
+}
+.lcd__scale { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
+.lcd__bar { background: #13241f; }
+.lcd__bar--filled { background: #7df5cf; }
+.lcd__graduations { display: flex; justify-content: space-between; font-size: 15px; font-variant-numeric: tabular-nums; }
+.lcd__unit { margin: 0; text-align: right; font-size: 14px; }
+
+.seven-segment { width: 100%; height: 100%; transform: skew(-6deg); }
+.seven-segment__bar { fill: #13241f; }
+.seven-segment__bar--lit { fill: #7df5cf; }
+
+.button {
+  min-height: 48px;
+  padding: 0 22px;
+  color: #04211e;
+  font: inherit;
+  font-weight: 600;
+  background: #12b5a6;
+  border: 2px solid #12b5a6;
+  border-radius: 24px;
+  cursor: pointer;
+}
+.button--secondary { color: #e6efec; background: transparent; }
+.button:focus-visible { outline: 3px solid #e6efec; outline-offset: 2px; }
+
+.modal { width: min(92vw, 640px); max-height: 88vh; padding: 20px; color: #e6efec; background: #20282b; border: 2px solid #303b3f; border-radius: 18px; }
+.modal::backdrop { background: rgb(0 0 0 / 0.6); }
+.modal__title { margin: 0 0 12px; font-size: 20px; }
+.modal__actions { display: flex; gap: 12px; margin-top: 16px; }
+
+.exchange-log { max-height: 60vh; margin: 0; overflow: auto; font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+
+.programs { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.programs__item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid #303b3f; }
+.programs__description { margin: 0; color: #9fb0ab; font-size: 15px; }
+.programs__state { color: #7df5cf; }
+.install-progress { display: block; width: 100%; height: 14px; margin: 0 0 16px; accent-color: #12b5a6; }
+
+@media (orientation: portrait) {
+  .dashboard { grid-template-rows: auto minmax(0, 330px) auto; align-content: center; }
+  .dashboard__controls .button { flex: 1 1 28%; padding: 0 10px; }
+  .dashboard__status { flex-basis: 100%; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shift-light--must-shift { animation: none; }
+}
