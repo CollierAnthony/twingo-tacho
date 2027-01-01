@@ -1,5 +1,7 @@
 #include "firmware_update.h"
 
+#include "elapsed_time.h"
+
 void FirmwareUpdate::request(Requester from, uint32_t size, uint32_t nowMs) {
   const std::lock_guard<std::mutex> lock(mutex);
   if (current.phase == UpdatePhase::Installed) {
@@ -67,7 +69,7 @@ void FirmwareUpdate::cancel(Requester from) {
 
 void FirmwareUpdate::watchDeadlines(uint32_t nowMs) {
   const std::lock_guard<std::mutex> lock(mutex);
-  const uint32_t waitedMs = nowMs - lastEventAtMs;
+  const uint32_t waitedMs = elapsedMs(lastEventAtMs, nowMs);
   if (current.phase == UpdatePhase::WaitingForButton && waitedMs > BUTTON_TIMEOUT_MS) {
     fail(UpdateFailure::ButtonNotPressed);
   }

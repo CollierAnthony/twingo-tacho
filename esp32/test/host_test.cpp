@@ -7,6 +7,7 @@
 
 #include "adapters/tachometer_frame.h"
 #include "adapters/update_messages.h"
+#include "domain/elapsed_time.h"
 #include "domain/exchange_log.h"
 #include "domain/firmware_update.h"
 #include "domain/kline_rpm_source.h"
@@ -420,6 +421,24 @@ static void survivesAnInterruption() {
   CHECK(storage.written.size() == 50);
 }
 
+// Le Bluetooth note l'heure d'un morceau pendant que la boucle principale tient encore
+// la sienne, un peu plus ancienne.
+static void toleratesAnEventNewerThanTheClockReading() {
+  FakeStorage storage;
+  FirmwareUpdate update(storage);
+  update.request(MY_PHONE, 100, 1001);
+  update.watchDeadlines(1000);
+  CHECK(isAt(update, UpdatePhase::WaitingForButton));
+  update.pressButton(1010);
+  update.receive(MY_PHONE, HALF.data(), HALF.size(), 1021);
+  update.watchDeadlines(1020);
+  CHECK(isAt(update, UpdatePhase::Receiving));
+
+  constexpr uint32_t JUST_BEFORE_RESET = 0xFFFFFFF0;  // le compteur repart de 0 après 49 jours
+  CHECK(elapsedMs(JUST_BEFORE_RESET, 4) == 20);
+  CHECK(elapsedMs(4, JUST_BEFORE_RESET) == 0);
+}
+
 static void canBeCancelled() {
   FakeStorage storage;
   FirmwareUpdate update(storage);
@@ -461,6 +480,7 @@ int main() {
   aStrangerCannotInterfere();
   refusesBadPrograms();
   survivesAnInterruption();
+  toleratesAnEventNewerThanTheClockReading();
   canBeCancelled();
   updateMessages();
   std::printf("%d vérifications, tout est bon\n", checks);
