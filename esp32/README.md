@@ -15,7 +15,7 @@ fenêtre, puis Upload. La version affichée est alors « locale ».
 |---|---|
 | `voiture` | le vrai régime, dans la voiture |
 | `table` | sans voiture, régime réglé par un potentiomètre sur D34 |
-| `interface` | vérifie l'étage à deux transistors, avec la pile 9 V. Par l'USB seulement |
+| `interface` | vérifie l'étage qui parle à la voiture, sur la breadboard ou dans le boîtier, avec la pile 9 V. Par l'USB seulement |
 
 ## Ce que disent les LED
 
@@ -95,11 +95,34 @@ Vers l'extérieur : `3V3` sur la colonne +, `GND` sur la colonne −, `TX2` en e
 (son − sur la colonne −), ou la broche 16 de la prise OBD dans la voiture, jamais les deux.
 
 La broche 16 est en 12 V permanent : brancher d'abord le fil côté plaque, et le retirer d'abord
-côté prise. Pour un montage à demeure, ajouter un fusible.
+côté prise. Pour un montage à demeure, voir le boîtier ci-dessous.
 
 **La colonne + est à 3,3 V : jamais la pile ni la voiture dessus.**
 
 La broche 15 (ligne L) est indispensable sur cette Twingo : sans elle, le calculateur ne se réveille pas.
+
+## Dans le boîtier
+
+La puce L9637D remplace les deux transistors. Le programme est le même : il reconnaît le boîtier au fil
+entre D13 et GND.
+
+| Broche | Vers |
+|---|---|
+| `TX2` (17) | L9637D, broche 4 |
+| `RX2` (16) | L9637D, broche 1 |
+| `D13` | GND, juste à côté. Absent, le programme se croit sur la breadboard et la voiture reste muette |
+| `D34` | entre 100 kΩ (vers le 12 V protégé) et 10 kΩ (vers GND), pour mesurer la batterie |
+
+**Ne pas échanger la 100 kΩ et la 10 kΩ : D34 recevrait 12 V.** Mesurer D34 avant d'enficher l'ESP32 :
+environ 1,1 V, batterie au repos.
+
+Le boîtier reste branché voiture garée, donc il s'endort tout seul (`standby.h`) :
+
+- Après 3 minutes sans régime ni téléphone connecté, tout s'arrête.
+- Toutes les 2 secondes, il regarde la batterie. Une remontée de 0,6 V, et il redémarre : c'est l'alternateur.
+- Voiture garée, un appui sur BOOT le réveille aussi, pour changer un réglage ou le mettre à jour.
+
+Sur la breadboard, il ne dort jamais.
 
 ## Câblage des LED
 
@@ -118,7 +141,7 @@ Un fil relie les colonnes − des deux plaques.
 
 ## Organisation du code
 
-- `src/domain` : le protocole de la voiture, la règle des voyants et celles de la mise à jour. Aucune dépendance à Arduino.
+- `src/domain` : le protocole de la voiture, et les règles des voyants, du sommeil et de la mise à jour. Aucune dépendance à Arduino.
 - `src/adapters` : le potentiomètre, le port série, les LED, le Bluetooth et la mémoire, propres à l'ESP32.
 - `src/main.cpp` : choisit les pièces et les broches.
 - `test/host_test.cpp` : un faux calculateur, pour tester sur PC (commande en haut du fichier).

@@ -12,6 +12,8 @@ BLEServer& openBluetoothServer(const char* deviceName);
 // Rend l'ESP32 visible. L'appli le reconnaît à l'identifiant annoncé.
 void startAdvertising(const char* serviceUuid);
 
+bool isPhoneConnected();
+
 // Va chercher le texte au moment où le téléphone le demande.
 class TextOnDemand : public BLECharacteristicCallbacks {
  public:

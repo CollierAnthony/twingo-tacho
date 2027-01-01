@@ -14,6 +14,7 @@
 #include "domain/rpm_monitor.h"
 #include "domain/shift_light.h"
 #include "domain/shift_settings.h"
+#include "domain/standby.h"
 
 static int checks = 0;
 #define CHECK(condition)                                               \
@@ -475,6 +476,36 @@ static void theOtherLampsFollowTheShiftRpm() {
   }
 }
 
+static void sleepsOnlyWhenParked() {
+  constexpr uint32_t DELAY = StandbyRule::DELAY_MS;
+  constexpr uint32_t AFTER_A_NIGHT = 10 * 3600 * 1000;
+  for (const uint32_t start : {uint32_t{0}, AFTER_A_NIGHT}) {
+    StandbyRule rule;
+    CHECK(!rule.mustSleep(false, start));  // réveil ou branchement : le temps de sortir le téléphone
+    CHECK(!rule.mustSleep(false, start + DELAY - 1));
+    CHECK(!rule.mustSleep(true, start + DELAY));
+    CHECK(!rule.mustSleep(false, start + 2 * DELAY - 1));
+    CHECK(rule.mustSleep(false, start + 2 * DELAY));
+  }
+}
+
+static void wakesUpWhenTheEngineStarts() {
+  EngineStartDetector car;
+  // Moteur coupé, la batterie redescend lentement, puis les phares restés allumés la tirent.
+  for (const uint32_t mv : {13200, 12900, 12700, 12600, 12250, 12600}) CHECK(!car.hasStarted(mv));
+  CHECK(car.hasStarted(13900));
+
+  // Une mesure fausse de 5 % ne change rien.
+  EngineStartDetector pessimist;
+  CHECK(!pessimist.hasStarted(11970));
+  CHECK(pessimist.hasStarted(13205));
+
+  // Le démarreur fait chuter la tension : la remontée suffit, sans attendre l'alternateur.
+  EngineStartDetector cranking;
+  for (const uint32_t mv : {12600, 9800}) CHECK(!cranking.hasStarted(mv));
+  CHECK(cranking.hasStarted(12400));
+}
+
 static void maintenanceMessages() {
   const uint8_t request[] = {0x01, 0x50, 0x48, 0x11, 0x00};
   const auto command = decodeMaintenanceCommand(request, sizeof(request));
@@ -525,6 +556,8 @@ int main() {
   canBeCancelled();
   shiftSettingsChangeTheThresholds();
   theOtherLampsFollowTheShiftRpm();
+  sleepsOnlyWhenParked();
+  wakesUpWhenTheEngineStarts();
   maintenanceMessages();
   std::printf("%d vérifications, tout est bon\n", checks);
 }

@@ -7,7 +7,16 @@
 constexpr uint8_t POTENTIOMETER_PIN = 34;
 constexpr uint8_t KLINE_RX_PIN = 16;  // étiquette RX2 sur la carte
 constexpr uint8_t KLINE_TX_PIN = 17;  // étiquette TX2 sur la carte
+constexpr uint8_t BOX_STRAP_PIN = 13;
 constexpr uint32_t MONITOR_BAUD = 115200;
+
+// Dans le boîtier, D13 est relié à GND. Sur la breadboard, rien n'y est branché.
+// Un seul programme convient donc aux deux montages, sans réglage à oublier.
+bool isInBox() {
+  pinMode(BOX_STRAP_PIN, INPUT_PULLUP);
+  delay(1);
+  return digitalRead(BOX_STRAP_PIN) == LOW;
+}
 
 #if defined(CHECK_INTERFACE)
 
@@ -24,7 +33,7 @@ constexpr uint32_t ECHO_TIMEOUT_MS = 20;
 
 void setup() {
   Serial.begin(MONITOR_BAUD);
-  bus.begin();
+  bus.begin(isInBox() ? KLineStage::L9637D : KLineStage::TwoTransistors);
 }
 
 void loop() {
@@ -47,7 +56,7 @@ void loop() {
   if (correctEchoes == expected) {
     Serial.println("  => OK, l'étage parle et écoute");
   } else if (echoes == 0) {
-    Serial.println("  => AUCUN ÉCHO : pile, masse commune ou transistor à l'envers");
+    Serial.println("  => AUCUN ÉCHO : pile, masse commune, transistor à l'envers ou puce mal branchée");
   } else {
     Serial.println("  => ÉCHO FAUX : vérifie les valeurs des résistances");
   }
@@ -58,6 +67,7 @@ void loop() {
 
 #include <atomic>
 
+#include "adapters/battery_voltmeter.h"
 #include "adapters/bluetooth_maintenance.h"
 #include "adapters/bluetooth_server.h"
 #include "adapters/bluetooth_tachometer.h"
@@ -65,11 +75,13 @@ void loop() {
 #include "adapters/led_bar.h"
 #include "adapters/ota_firmware_storage.h"
 #include "adapters/shift_settings_memory.h"
+#include "adapters/sleep.h"
 #include "domain/exchange_log.h"
 #include "domain/firmware_update.h"
 #include "domain/rpm_monitor.h"
 #include "domain/shift_light.h"
 #include "domain/shift_settings.h"
+#include "domain/standby.h"
 
 // Deux tâches en parallèle, pour que les LED et le téléphone restent fluides
 // pendant que l'ESP32 attend la voiture :
@@ -111,6 +123,12 @@ constexpr uint32_t PAUSE_BEFORE_RESTART_MS = 1000;
 // Choisi sur le téléphone. Le Bluetooth l'écrit et loop l'applique, d'où l'atomic.
 std::atomic<ShiftSettings> shiftSettings{ShiftSettings{}};
 ShiftSettingsMemory shiftSettingsMemory;
+
+// Dans le boîtier seulement : lui reste branché quand la voiture est garée.
+constexpr uint8_t BATTERY_PIN = 34;
+constexpr uint32_t NAP_MS = 2000;
+bool mustSaveBattery = false;
+StandbyRule standbyRule;
 
 RpmMonitor monitor;
 ShiftLight shiftLight(thresholdsFor(ShiftSettings{}));
@@ -183,15 +201,38 @@ void followUpdate(uint32_t nowMs) {
   }
 }
 
+void sleepWhenParked(uint32_t nowMs) {
+  const bool isUseful = monitor.currentRpm(nowMs).has_value() || isPhoneConnected();
+  if (mustSaveBattery && standbyRule.mustSleep(isUseful, nowMs)) {
+    Serial.println("Voiture garée : je dors");
+    fallAsleep();
+  }
+}
+
+void napUntilNeeded() {
+  const BatteryVoltmeter battery(BATTERY_PIN);
+  EngineStartDetector engineStart;
+  while (!bootButton.isPressed() && !engineStart.hasStarted(battery.readMillivolts())) {
+    nap(NAP_MS);
+  }
+}
+
 void setup() {
   Serial.begin(MONITOR_BAUD);
-  Serial.printf("Programme %s, version %s\n", PROGRAM_NAME, DISPLAYED_VERSION);
-  shiftSettings = shiftSettingsMemory.load();
+  const bool isBox = isInBox();
   bootButton.begin();
+  mustSaveBattery = isBox;
+  if (mustSaveBattery && wasPutToSleep()) {
+    napUntilNeeded();
+  }
+
+  Serial.printf("Programme %s, version %s, sur %s\n", PROGRAM_NAME, DISPLAYED_VERSION,
+                isBox ? "le boîtier" : "la breadboard");
+  shiftSettings = shiftSettingsMemory.load();
   ledBar.begin();
   ledBar.playStartupSweep();
 #if defined(RPM_FROM_CAR)
-  bus.begin();
+  bus.begin(isBox ? KLineStage::L9637D : KLineStage::TwoTransistors);
 #endif
 
   BLEServer& server = openBluetoothServer(BLUETOOTH_NAME);
@@ -207,6 +248,7 @@ void loop() {
   followShiftSettings();
   publishTachometer(nowMs);
   followUpdate(nowMs);
+  sleepWhenParked(nowMs);
   delay(10);
 }
 

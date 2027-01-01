@@ -6,7 +6,7 @@ import type { TachometerFailure } from '../domain/tachometerSource';
 const FAILURE_MESSAGES: Record<TachometerFailure, string> = {
   unsupported: 'Le Bluetooth n’est pas accessible ici. Ouvre la page dans Chrome sur Android, en HTTPS.',
   'no-device':
-    'Aucun appareil choisi. Si la liste était vide : l’ESP32 est-il alimenté, et le Bluetooth du téléphone allumé ?',
+    'Aucun appareil choisi. Si la liste était vide : démarre le moteur ou appuie sur BOOT, car l’ESP32 dort peut-être. Le Bluetooth du téléphone est-il allumé ?',
   unreachable: 'L’ESP32 est visible, mais la connexion échoue. Débranche-le, rebranche-le, puis réessaie.',
   'link-lost': 'Liaison perdue avec l’ESP32.',
 };

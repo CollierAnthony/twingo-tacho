@@ -29,3 +29,5 @@ void startAdvertising(const char* serviceUuid) {
   advertising->setScanResponse(true);
   BLEDevice::startAdvertising();
 }
+
+bool isPhoneConnected() { return BLEDevice::getServer()->getConnectedCount() > 0; }
