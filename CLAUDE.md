@@ -8,7 +8,7 @@ Réponds en français. Anthony relit tout et veut comprendre : des modifications
 - `domain/` ne dépend d'aucune technique, ni côté ESP32 (pas d'Arduino), ni côté appli (pas de React ni de Web Bluetooth).
 - Les messages Bluetooth existent en double. Changer un côté oblige à changer l'autre, et leurs tests :
   - `esp32/src/adapters/tachometer_frame.h` et `appli/src/adapters/bluetooth/tachometerFrame.ts`
-  - `esp32/src/adapters/maintenance_messages.h`, `esp32/src/domain/firmware_update.h`, `esp32/src/domain/shift_settings.h` et `appli/src/adapters/bluetooth/maintenanceMessages.ts` (et les limites du régime dans `appli/src/domain/shiftSettings.ts`)
+  - `esp32/src/adapters/maintenance_messages.h`, `esp32/src/domain/firmware_update.h`, `esp32/src/domain/shift_settings.h` et `appli/src/adapters/bluetooth/maintenanceMessages.ts` (et les règles des voyants dans `appli/src/domain/shiftSettings.ts`)
   - les identifiants : `bluetooth_*.cpp` et `gattProfile.ts`
 - Pas de nouvelle caractéristique Bluetooth sans nécessité : Android retient leur liste, et il faut alors couper le Bluetooth du téléphone pour voir la nouvelle. Une commande s'ajoute dans `maintenance_messages.h`, une information à la fin du texte de description.
 - Une ancienne version de l'ESP32 reste en service tant qu'elle n'est pas mise à jour : l'appli doit toujours savoir lui envoyer un nouveau programme.

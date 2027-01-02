@@ -8,7 +8,7 @@ async function connect() {
   const esp32 = new FakeEsp32();
   vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => esp32 } });
   const source = new Esp32TachometerSource();
-  await source.start({ onReading: () => {}, onFailure: () => {} });
+  await source.start({ onReading: () => {}, onReply: () => {}, onFailure: () => {} });
   return { esp32, installer: source.board.programInstaller };
 }
 

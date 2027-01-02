@@ -1,4 +1,4 @@
-import { scaleMaxRpm } from './engine';
+import { scaleMaxRpm } from './carProfile';
 
 describe('scaleMaxRpm', () => {
   it.each([

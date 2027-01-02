@@ -8,6 +8,7 @@ export interface ShiftSettingsControl {
   hasFailed: boolean;
   chooseProfile(profile: ShiftProfile): Promise<void>;
   chooseShiftRpm(rpm: number): Promise<void>;
+  chooseColdProtection(isOn: boolean): Promise<void>;
 }
 
 /**
@@ -60,5 +61,12 @@ export function useShiftSettings(
     [store, apply],
   );
 
-  return { current, hasFailed, chooseProfile, chooseShiftRpm };
+  const chooseColdProtection = useCallback(
+    async (protectsColdEngine: boolean) => {
+      if (store) await apply(store.chooseColdProtection(protectsColdEngine), { protectsColdEngine });
+    },
+    [store, apply],
+  );
+
+  return { current, hasFailed, chooseProfile, chooseShiftRpm, chooseColdProtection };
 }

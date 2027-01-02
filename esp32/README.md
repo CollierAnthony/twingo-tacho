@@ -1,6 +1,6 @@
 # Le programme de l'ESP32
 
-L'ESP32 lit le régime dans la voiture et l'envoie en Bluetooth Low Energy à l'appli. Il allume aussi les LED, si elles sont branchées.
+L'ESP32 lit le régime, les autres mesures et les défauts dans la voiture, et les envoie en Bluetooth Low Energy à l'appli. Il allume aussi les LED, si elles sont branchées.
 
     calculateur  -->  ligne K  --2 transistors-->  ESP32  --Bluetooth LE-->  téléphone
 
@@ -13,7 +13,7 @@ fenêtre, puis Upload. La version affichée est alors « locale ».
 
 | Environnement | Rôle |
 |---|---|
-| `voiture` | le vrai régime, dans la voiture |
+| `voiture` | le vrai régime et les mesures, dans la voiture |
 | `table` | sans voiture, régime réglé par un potentiomètre sur D34 |
 | `interface` | vérifie l'étage à deux transistors, avec la pile 9 V. Par l'USB seulement |
 
@@ -29,9 +29,26 @@ Leurs seuils se règlent dans l'appli, bouton « Réglages » (`shift_settings.h
 | Réglage | Seuils |
 |---|---|
 | Route | le dernier au régime choisi, de 3000 à 9000 tr/min (5000 au départ, la Twingo coupe à 5500). Les autres s'en déduisent, à partir de 73 % |
+| Ménager le moteur froid | le signal passe à 3500 tant que l'eau est sous 60 °C. Activé au départ |
 | Test à l'arrêt | 1200 à 3200 tr/min, quelle que soit la voiture |
 
 L'ESP32 retient ces choix, même après une coupure de courant ou une mise à jour.
+
+## Ce qui est demandé à la voiture
+
+Le calculateur ne répond qu'à une question à la fois. `measure_schedule.cpp` choisit la suivante :
+
+- il demande d'abord à la voiture la liste des mesures qu'elle connaît, et ne pose que ces questions ;
+- il lit le régime deux fois sur trois, et cinq fois sur six dès que les voyants commencent ;
+- il répartit le reste selon ce qui bouge vite : la vitesse plus d'une fois par seconde,
+  l'eau toutes les 5 s, les défauts toutes les 30 s ;
+- il abandonne une question restée deux fois sans réponse.
+
+La norme impose 55 ms d'attente avant chaque question et 5 ms entre les octets, soit environ
+8 réponses par seconde. Beaucoup de calculateurs suivent plus vite : `request_pacing.h` raccourcit ces
+pauses par paliers, et revient au palier d'avant dès qu'une réponse manque.
+
+Ce sont uniquement des lectures : rien n'est écrit ni effacé dans le calculateur.
 
 ## Ce qui passe en Bluetooth
 
@@ -39,7 +56,7 @@ Service `b7e10001-3c5d-4f6a-9e21-54574e474f31`, trois appareils connectés au ma
 
 | Caractéristique | Contenu |
 |---|---|
-| `b7e10002-…` | régime et voyants, envoyés à chaque lecture (`tachometer_frame.h`) |
+| `b7e10002-…` | régime et voyants, puis la dernière réponse de la voiture, brute et datée (`tachometer_frame.h`) |
 | `b7e10003-…` | journal du réveil du calculateur |
 | `b7e10004-…` | derniers octets échangés avec la voiture |
 
@@ -54,7 +71,7 @@ Service `b7e20001-…` : c'est le seul où un téléphone peut écrire.
 
 | Caractéristique | Contenu |
 |---|---|
-| `b7e20002-…` | nom du programme, version, type de voyants, régime où passer la vitesse, un par ligne |
+| `b7e20002-…` | nom du programme, version, type de voyants, régime où passer la vitesse, protection à froid, un par ligne |
 | `b7e20003-…` | commandes, et avancement de la mise à jour (`maintenance_messages.h`) |
 | `b7e20004-…` | le nouveau programme, morceau par morceau |
 

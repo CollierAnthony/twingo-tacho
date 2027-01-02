@@ -27,7 +27,7 @@ MeasureSchedule::MeasureSchedule() {
       {{CURRENT_DATA, SUPPORTED_01_TO_20}, 10000},
       {{CURRENT_DATA, SUPPORTED_21_TO_40}, 10000},
       {{CURRENT_DATA, SUPPORTED_41_TO_60}, 10000},
-      {{CURRENT_DATA, 0x0D}, 400},                  // vitesse
+      {{CURRENT_DATA, 0x0D}, 250},                  // vitesse : l'appli en déduit le rapport engagé
       {{CURRENT_DATA, COOLANT_TEMPERATURE}, 5000},  // température d'eau
       {{CURRENT_DATA, FAULT_SUMMARY}, 10000},       // voyant moteur, nombre de défauts
       {{CURRENT_DATA, 0x11}, 700},                  // papillon

@@ -1,6 +1,7 @@
 # Compte-tours de la Twingo
 
-L'ESP32 lit le régime sur la prise OBD et l'envoie en Bluetooth au téléphone, qui l'affiche.
+L'ESP32 lit le régime et les autres mesures sur la prise OBD, et les envoie en Bluetooth au téléphone,
+qui les affiche et enregistre les trajets.
 
     calculateur  -->  esp32/  --Bluetooth-->  appli/
 

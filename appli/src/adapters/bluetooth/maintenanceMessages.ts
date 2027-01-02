@@ -9,6 +9,7 @@ const REQUEST_UPDATE = 1;
 const CANCEL_UPDATE = 2;
 const CHOOSE_SHIFT_PROFILE = 3;
 const CHOOSE_SHIFT_RPM = 4;
+const CHOOSE_COLD_PROTECTION = 5;
 
 const SHIFT_PROFILES: readonly ShiftProfile[] = ['road', 'standstill-test'];
 
@@ -34,6 +35,10 @@ export function encodeShiftRpmChoice(rpm: number): Uint8Array<ArrayBuffer> {
   return message;
 }
 
+export function encodeColdProtectionChoice(isOn: boolean): Uint8Array<ArrayBuffer> {
+  return Uint8Array.of(CHOOSE_COLD_PROTECTION, isOn ? 1 : 0);
+}
+
 export interface DeviceDescription {
   program: Program;
   shiftSettings: ShiftSettings | null;
@@ -41,11 +46,17 @@ export interface DeviceDescription {
 
 // Une information par ligne. Les dernières manquent dans les programmes plus anciens.
 export function decodeDeviceDescription(text: string): DeviceDescription {
-  const [name = '', version = '', profileNumber = '', shiftRpm = ''] = text.split('\n');
+  const [name = '', version = '', profileNumber = '', shiftRpm = '', coldProtection = ''] = text.split('\n');
   const profile = profileNumber === '' ? undefined : SHIFT_PROFILES[Number(profileNumber)];
   return {
     program: { name, version },
-    shiftSettings: profile ? { profile, shiftRpm: shiftRpm === '' ? null : Number(shiftRpm) } : null,
+    shiftSettings: profile
+      ? {
+          profile,
+          shiftRpm: shiftRpm === '' ? null : Number(shiftRpm),
+          protectsColdEngine: coldProtection === '' ? null : coldProtection === '1',
+        }
+      : null,
   };
 }
 

@@ -14,6 +14,7 @@ export class FakeEsp32 extends EventTarget {
   program = 'voiture\nv1';
   shiftProfile: number | null = 0; // null : un programme d'avant ce réglage
   shiftRpm: number | null = 5500; // pareil
+  coldProtection: number | null = 1; // pareil
   hasMaintenance = true;
   startsInto = 'voiture\nv2'; // ce qui tourne après une mise à jour
   received: number[] = [];
@@ -73,7 +74,9 @@ export class FakeEsp32 extends EventTarget {
     const texts: Record<string, string> = {
       [WAKE_UP_LOG.characteristic]: 'reveil 200 ms',
       [LATEST_LOG.characteristic]: ' >C2 <C2',
-      [DESCRIPTION.characteristic]: [this.program, this.shiftProfile, this.shiftRpm].filter((line) => line !== null).join('\n'),
+      [DESCRIPTION.characteristic]: [this.program, this.shiftProfile, this.shiftRpm, this.coldProtection]
+        .filter((line) => line !== null)
+        .join('\n'),
     };
     return texts[uuid] ?? '';
   }
@@ -88,6 +91,10 @@ export class FakeEsp32 extends EventTarget {
       }
       if (bytes[0] === 4) {
         this.shiftRpm = view(bytes).getUint16(1, true);
+        return;
+      }
+      if (bytes[0] === 5) {
+        this.coldProtection = bytes[1] ?? null;
         return;
       }
       this.expectedBytes = view(bytes).getUint32(1, true);
