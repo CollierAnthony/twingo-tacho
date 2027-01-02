@@ -13,6 +13,8 @@
 #include "domain/kline_rpm_source.h"
 #include "domain/rpm_monitor.h"
 #include "domain/shift_light.h"
+#include "domain/shift_settings.h"
+#include "domain/standby.h"
 
 static int checks = 0;
 #define CHECK(condition)                                               \
@@ -449,18 +451,59 @@ static void canBeCancelled() {
   CHECK(!storage.isOpen);
 }
 
-static void shiftProfileChangesTheThresholds() {
-  ShiftLight light(thresholdsFor(ShiftProfile::Road));
+static void shiftSettingsChangeTheThresholds() {
+  const ShiftSettings road;
+  const ShiftSettings standstillTest{ShiftProfile::StandstillTest, road.shiftRpm};
+  ShiftLight light(thresholdsFor(road));
   CHECK(countLit(light.update(3200, 0)) == 0);
-  light.use(thresholdsFor(ShiftProfile::StandstillTest));
+  light.use(thresholdsFor(standstillTest));
   CHECK(countLit(light.update(3200, 0)) == 6);
-  light.use(thresholdsFor(ShiftProfile::Road));
+  light.use(thresholdsFor(road));
   CHECK(countLit(light.update(3200, 0)) == 0);
+}
 
-  for (const auto profile : {ShiftProfile::Road, ShiftProfile::StandstillTest}) {
-    const ShiftThresholds thresholds = thresholdsFor(profile);
-    for (size_t i = 1; i < LAMP_COUNT; i++) CHECK(thresholds[i] > thresholds[i - 1]);
+static void theOtherLampsFollowTheShiftRpm() {
+  const ShiftSettings revvyEngine{ShiftProfile::Road, 7000};
+  ShiftLight light(thresholdsFor(revvyEngine));
+  CHECK(countLit(light.update(5000, 0)) == 0);
+  CHECK(countLit(light.update(6990, 0)) == 5);
+  CHECK(countLit(light.update(7000, 0)) == 6);
+
+  // Des seuils trop proches se confondraient : un voyant ne s'éteint que 100 tr/min sous le sien.
+  for (const uint16_t rpm : {MIN_SHIFT_RPM, DEFAULT_SHIFT_RPM, MAX_SHIFT_RPM}) {
+    const ShiftThresholds thresholds = thresholdsFor({ShiftProfile::Road, rpm});
+    for (size_t i = 1; i < LAMP_COUNT; i++) CHECK(thresholds[i] > thresholds[i - 1] + 100);
   }
+}
+
+static void sleepsOnlyWhenParked() {
+  constexpr uint32_t DELAY = StandbyRule::DELAY_MS;
+  constexpr uint32_t AFTER_A_NIGHT = 10 * 3600 * 1000;
+  for (const uint32_t start : {uint32_t{0}, AFTER_A_NIGHT}) {
+    StandbyRule rule;
+    CHECK(!rule.mustSleep(false, start));  // réveil ou branchement : le temps de sortir le téléphone
+    CHECK(!rule.mustSleep(false, start + DELAY - 1));
+    CHECK(!rule.mustSleep(true, start + DELAY));
+    CHECK(!rule.mustSleep(false, start + 2 * DELAY - 1));
+    CHECK(rule.mustSleep(false, start + 2 * DELAY));
+  }
+}
+
+static void wakesUpWhenTheEngineStarts() {
+  EngineStartDetector car;
+  // Moteur coupé, la batterie redescend lentement, puis les phares restés allumés la tirent.
+  for (const uint32_t mv : {13200, 12900, 12700, 12600, 12250, 12600}) CHECK(!car.hasStarted(mv));
+  CHECK(car.hasStarted(13900));
+
+  // Une mesure fausse de 5 % ne change rien.
+  EngineStartDetector pessimist;
+  CHECK(!pessimist.hasStarted(11970));
+  CHECK(pessimist.hasStarted(13205));
+
+  // Le démarreur fait chuter la tension : la remontée suffit, sans attendre l'alternateur.
+  EngineStartDetector cranking;
+  for (const uint32_t mv : {12600, 9800}) CHECK(!cranking.hasStarted(mv));
+  CHECK(cranking.hasStarted(12400));
 }
 
 static void maintenanceMessages() {
@@ -477,7 +520,15 @@ static void maintenanceMessages() {
   CHECK(choice->shiftProfile == ShiftProfile::StandstillTest);
   const uint8_t unknownProfile[] = {0x03, 0x02};
   CHECK(!decodeMaintenanceCommand(unknownProfile, 2));
-  CHECK(describeDevice("voiture", "v3", ShiftProfile::StandstillTest) == "voiture\nv3\n1");
+  const uint8_t rpm7000[] = {0x04, 0x58, 0x1B};
+  const auto rpmChoice = decodeMaintenanceCommand(rpm7000, 3);
+  CHECK(rpmChoice && rpmChoice->kind == MaintenanceCommand::Kind::ChooseShiftRpm && rpmChoice->shiftRpm == 7000);
+  const uint8_t tooLow[] = {0x04, 0xB7, 0x0B};
+  const uint8_t tooHigh[] = {0x04, 0x29, 0x23};
+  CHECK(!decodeMaintenanceCommand(tooLow, 3));
+  CHECK(!decodeMaintenanceCommand(tooHigh, 3));
+  CHECK(!decodeMaintenanceCommand(rpm7000, 2));
+  CHECK(describeDevice("voiture", "v3", {ShiftProfile::StandstillTest, 7000}) == "voiture\nv3\n1\n7000");
   CHECK((encodeUpdateStatus({UpdatePhase::Failed, UpdateFailure::InvalidProgram}) == std::array<uint8_t, 2>{4, 5}));
 }
 
@@ -503,7 +554,10 @@ int main() {
   survivesAnInterruption();
   toleratesAnEventNewerThanTheClockReading();
   canBeCancelled();
-  shiftProfileChangesTheThresholds();
+  shiftSettingsChangeTheThresholds();
+  theOtherLampsFollowTheShiftRpm();
+  sleepsOnlyWhenParked();
+  wakesUpWhenTheEngineStarts();
   maintenanceMessages();
   std::printf("%d vérifications, tout est bon\n", checks);
 }

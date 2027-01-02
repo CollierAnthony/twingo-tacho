@@ -3,7 +3,6 @@
 namespace {
 
 constexpr uint32_t KLINE_BAUD = 10400;
-constexpr bool INVERTED = true;
 
 // Attente précise qui laisse quand même tourner les LED et le Bluetooth :
 // on dort presque jusqu'au bout, puis on surveille l'horloge.
@@ -19,11 +18,13 @@ void waitExactly(uint32_t durationMs) {
 
 }  // namespace
 
-void UartKLineBus::begin() {
+void UartKLineBus::begin(KLineStage stage) {
+  isStageInverting = stage == KLineStage::TwoTransistors;
   // En mode inversé, la bibliothèque ajoute une pull-down interne sur l'entrée.
   // Elle tirerait contre notre résistance de 10 kΩ vers 3,3 V : on la coupe.
+  // Le L9637D a déjà la sienne, vers 3,3 V aussi.
   Serial2.enableRxInternalPull(false);
-  Serial2.begin(KLINE_BAUD, SERIAL_8N1, rxPin, txPin, INVERTED);
+  Serial2.begin(KLINE_BAUD, SERIAL_8N1, rxPin, txPin, isStageInverting);
 }
 
 void UartKLineBus::holdLow(uint32_t durationMs) {
@@ -31,11 +32,11 @@ void UartKLineBus::holdLow(uint32_t durationMs) {
     isWakingUp = true;
     log.startWakeUp(durationMs);
   }
-  // Sans inversion, la sortie au repos passe à 3,3 V : le transistor conduit
-  // et tire le fil K à 0 V.
-  Serial2.setTxInvert(false);
+  // La sortie est au repos. Changer son inversion la fait basculer, et l'étage
+  // tire le fil K à 0 V.
+  Serial2.setTxInvert(!isStageInverting);
   waitExactly(durationMs);
-  Serial2.setTxInvert(true);
+  Serial2.setTxInvert(isStageInverting);
 }
 
 void UartKLineBus::stayIdle(uint32_t durationMs) { waitExactly(durationMs); }

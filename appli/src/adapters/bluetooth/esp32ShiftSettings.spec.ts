@@ -12,24 +12,27 @@ async function connect() {
 describe('Esp32ShiftSettings', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('lit et change le réglage gardé par l’ESP32', async () => {
+  it('lit et change les réglages gardés par l’ESP32', async () => {
     const { settings } = await connect();
-    await expect(settings.readProfile()).resolves.toBe('road');
+    await expect(settings.read()).resolves.toEqual({ profile: 'road', shiftRpm: 5500 });
     await settings.chooseProfile('standstill-test');
-    await expect(settings.readProfile()).resolves.toBe('standstill-test');
+    await settings.chooseShiftRpm(7000);
+    await expect(settings.read()).resolves.toEqual({ profile: 'standstill-test', shiftRpm: 7000 });
   });
 
-  it('reconnaît les programmes qui ne savent pas en changer', async () => {
+  it('reconnaît les programmes qui ont moins de réglages', async () => {
     const { esp32, settings } = await connect();
+    esp32.shiftRpm = null;
+    await expect(settings.read()).resolves.toEqual({ profile: 'road', shiftRpm: null });
     esp32.shiftProfile = null;
-    await expect(settings.readProfile()).resolves.toBeNull();
+    await expect(settings.read()).resolves.toBeNull();
     esp32.hasMaintenance = false;
-    await expect(settings.readProfile()).resolves.toBeNull();
+    await expect(settings.read()).resolves.toBeNull();
   });
 
   it('ignore un réglage inventé par un programme plus récent', async () => {
     const { esp32, settings } = await connect();
     esp32.shiftProfile = 7;
-    await expect(settings.readProfile()).resolves.toBeNull();
+    await expect(settings.read()).resolves.toBeNull();
   });
 });

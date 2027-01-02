@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useProgramUpdate } from '../application/useProgramUpdate';
-import { useShiftProfile } from '../application/useShiftProfile';
+import { useShiftSettings } from '../application/useShiftSettings';
 import { useTachometer } from '../application/useTachometer';
 import { useWakeLock } from '../application/useWakeLock';
-import type { Engine } from '../domain/engine';
+import { type Engine, scaleMaxRpm } from '../domain/engine';
 import type { ProgramCatalogue } from '../domain/programInstaller';
 import type { ExchangeLog, TachometerSource } from '../domain/tachometerSource';
 import { ExchangeLogDialog } from './ExchangeLogDialog';
@@ -24,7 +24,7 @@ const UNREADABLE_LOG: ExchangeLog = { wakeUp: 'Journal illisible : la liaison es
 export function Dashboard({ engine, createCarSource, createDemoSource, programCatalogue }: Props) {
   const { tachometer, board, start, stop, readExchangeLog } = useTachometer();
   const programUpdate = useProgramUpdate(board?.programInstaller ?? null, programCatalogue);
-  const shiftProfile = useShiftProfile(board?.shiftSettings ?? null, programUpdate.installed);
+  const shiftSettings = useShiftSettings(board?.shiftSettings ?? null, programUpdate.installed);
   const [openLog, setOpenLog] = useState<ExchangeLog | null>(null);
   const [areSettingsOpen, setAreSettingsOpen] = useState(false);
 
@@ -35,6 +35,7 @@ export function Dashboard({ engine, createCarSource, createDemoSource, programCa
   const rpm = reading?.kind === 'rpm' ? reading.rpm : null;
   const litLamps = reading?.kind === 'rpm' ? reading.litLamps : 0;
   const mustShift = litLamps >= engine.lampColors.length;
+  const maxRpm = scaleMaxRpm(shiftSettings.current?.shiftRpm ?? engine.shiftRpm);
 
   const connectTo = (source: TachometerSource) => {
     setAreSettingsOpen(false);
@@ -45,10 +46,10 @@ export function Dashboard({ engine, createCarSource, createDemoSource, programCa
   return (
     <main className={`dashboard${mustShift ? ' dashboard--must-shift' : ''}`}>
       <ShiftLight lampColors={engine.lampColors} litLamps={litLamps} />
-      <LcdTachometer engine={engine} rpm={rpm} />
+      <LcdTachometer maxRpm={maxRpm} rpm={rpm} />
       <div className="dashboard__controls">
         <p className="dashboard__status" role="status">
-          {statusMessage(tachometer, engine, shiftProfile.current)}
+          {statusMessage(tachometer, engine, shiftSettings.current?.profile)}
         </p>
         {isStopped ? (
           <>
@@ -83,7 +84,7 @@ export function Dashboard({ engine, createCarSource, createDemoSource, programCa
       </div>
       {areSettingsOpen && board && (
         <SettingsDialog
-          shiftProfile={shiftProfile}
+          shiftSettings={shiftSettings}
           update={programUpdate}
           onClose={() => setAreSettingsOpen(false)}
         />

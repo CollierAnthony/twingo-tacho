@@ -1,17 +1,21 @@
-import type { ShiftProfile, ShiftSettings } from '../../domain/shiftSettings';
+import type { ShiftProfile, ShiftSettings, ShiftSettingsStore } from '../../domain/shiftSettings';
 import type { Esp32Connection } from './esp32Connection';
 import { COMMANDS, DESCRIPTION } from './gattProfile';
-import { decodeDeviceDescription, encodeShiftProfileChoice } from './maintenanceMessages';
+import { decodeDeviceDescription, encodeShiftProfileChoice, encodeShiftRpmChoice } from './maintenanceMessages';
 
-export class Esp32ShiftSettings implements ShiftSettings {
+export class Esp32ShiftSettings implements ShiftSettingsStore {
   constructor(private readonly connection: Esp32Connection) {}
 
-  async readProfile(): Promise<ShiftProfile | null> {
+  async read(): Promise<ShiftSettings | null> {
     if (!(await this.connection.has(DESCRIPTION.service))) return null;
-    return decodeDeviceDescription(await this.connection.readText(DESCRIPTION)).shiftProfile;
+    return decodeDeviceDescription(await this.connection.readText(DESCRIPTION)).shiftSettings;
   }
 
   chooseProfile(profile: ShiftProfile): Promise<void> {
     return this.connection.write(COMMANDS, encodeShiftProfileChoice(profile));
+  }
+
+  chooseShiftRpm(rpm: number): Promise<void> {
+    return this.connection.write(COMMANDS, encodeShiftRpmChoice(rpm));
   }
 }

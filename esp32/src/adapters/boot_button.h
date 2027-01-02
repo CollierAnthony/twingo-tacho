@@ -8,11 +8,13 @@ class BootButton {
  public:
   void begin() { pinMode(BOOT_PIN, INPUT_PULLUP); }
 
+  bool isPressed() const { return digitalRead(BOOT_PIN) == LOW; }
+
   // Vrai une seule fois par appui : un bouton resté enfoncé ne compte pas.
   bool wasJustPressed() {
-    const bool isPressed = digitalRead(BOOT_PIN) == LOW;
-    const bool isNewPress = isPressed && !wasPressed;
-    wasPressed = isPressed;
+    const bool isPressedNow = isPressed();
+    const bool isNewPress = isPressedNow && !wasPressed;
+    wasPressed = isPressedNow;
     return isNewPress;
   }
 

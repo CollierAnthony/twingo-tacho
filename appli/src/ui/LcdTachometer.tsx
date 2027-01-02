@@ -1,17 +1,16 @@
-import type { Engine } from '../domain/engine';
 import { SevenSegmentDisplay } from './SevenSegmentDisplay';
 
 const BAR_COUNT = 30;
 
 interface Props {
-  engine: Engine;
+  maxRpm: number;
   rpm: number | null;
 }
 
-export function LcdTachometer({ engine, rpm }: Props) {
+export function LcdTachometer({ maxRpm, rpm }: Props) {
   const roundedRpm = rpm === null ? null : Math.round(rpm / 10) * 10; // le dernier chiffre danserait
-  const filledBars = Math.round(((rpm ?? 0) / engine.maxRpm) * BAR_COUNT);
-  const thousands = Array.from({ length: engine.maxRpm / 1000 + 1 }, (_, index) => index);
+  const filledBars = Math.round(((rpm ?? 0) / maxRpm) * BAR_COUNT);
+  const thousands = Array.from({ length: maxRpm / 1000 + 1 }, (_, index) => index);
 
   return (
     <div className="lcd">
