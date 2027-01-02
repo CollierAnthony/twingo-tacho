@@ -1,4 +1,4 @@
-import type { LampColor } from '../domain/engine';
+import type { LampColor } from '../domain/carProfile';
 
 interface Props {
   lampColors: readonly LampColor[];

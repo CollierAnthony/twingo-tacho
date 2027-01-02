@@ -17,7 +17,7 @@ export function Modal({ title, onClose, children, actions }: Props) {
       {children}
       <div className="modal__actions">
         {actions}
-        <button type="button" className="button button--secondary" onClick={() => dialog.current?.close()}>
+        <button type="button" className="button button--outline" onClick={() => dialog.current?.close()}>
           Fermer
         </button>
       </div>

@@ -4,8 +4,8 @@ import type { InstallFailure, InstallStep } from '../domain/programInstaller';
 
 export function ProgramPanel({ update }: { update: ProgramUpdate }) {
   return (
-    <section>
-      <h3 className="modal__section-title">Programme</h3>
+    <section className="panel">
+      <h2 className="heading">Programme de l’ESP32</h2>
       {update.installation.status === 'none' ? (
         <ProgramChoice update={update} />
       ) : (
@@ -37,7 +37,7 @@ function ProgramChoice({ update: { installed, published, install } }: { update: 
         En place : <strong>{installed.name}</strong>, version {installed.version}
       </p>
       {published ? (
-        <ul className="programs">
+        <ul className="rows">
           {published.map((program) => (
             <ProgramRow key={program.name} installed={installed} program={program} onInstall={install} />
           ))}
@@ -59,18 +59,18 @@ function ProgramRow({ installed, program, onInstall }: ProgramRowProps) {
   const relation = relationTo(installed, program);
 
   return (
-    <li className="programs__item">
+    <li className="rows__item">
       <div>
         <strong>{program.name}</strong>
-        <p className="programs__description">{program.description}</p>
-        {relation === 'newer-version' && <p className="programs__description">Nouvelle version : {program.version}</p>}
+        <p className="rows__description">{program.description}</p>
+        {relation === 'newer-version' && <p className="rows__description">Nouvelle version : {program.version}</p>}
       </div>
       {relation === 'installed' ? (
-        <span className="programs__state">En place</span>
+        <span className="rows__state">En place</span>
       ) : (
         <button
           type="button"
-          className={`button${relation === 'newer-version' ? '' : ' button--secondary'}`}
+          className={`button${relation === 'newer-version' ? '' : ' button--outline'}`}
           aria-label={`${relation === 'newer-version' ? 'Mettre à jour' : 'Installer'} ${program.name}`}
           onClick={() => void onInstall(program)}
         >
@@ -97,7 +97,7 @@ function InstallationProgress({ installation, onCancel, onDismiss }: Installatio
       return (
         <>
           <p role="status">C’est installé, et l’ESP32 tourne avec le nouveau programme.</p>
-          <button type="button" className="button button--secondary" onClick={onDismiss}>
+          <button type="button" className="button button--outline" onClick={onDismiss}>
             Voir les programmes
           </button>
         </>
@@ -116,7 +116,7 @@ function InstallationProgress({ installation, onCancel, onDismiss }: Installatio
 
 function StepProgress({ step, onCancel }: { step: InstallStep; onCancel(): void }) {
   const cancelButton = (
-    <button type="button" className="button button--secondary" onClick={onCancel}>
+    <button type="button" className="button button--outline" onClick={onCancel}>
       Annuler
     </button>
   );

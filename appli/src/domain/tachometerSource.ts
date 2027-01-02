@@ -1,4 +1,5 @@
 import type { Board } from './board';
+import type { CarReply } from './carReply';
 
 export type TachometerReading =
   | { kind: 'engine-silent' }
@@ -24,6 +25,8 @@ export class TachometerError extends Error {
 
 export interface TachometerListener {
   onReading(reading: TachometerReading): void;
+  /** Une réponse de la voiture, quelle que soit la mesure. Un ancien programme n'en envoie pas. */
+  onReply(reply: CarReply): void;
   onFailure(failure: TachometerFailure): void;
 }
 

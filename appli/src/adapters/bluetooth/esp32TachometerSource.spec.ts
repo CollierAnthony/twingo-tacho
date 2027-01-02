@@ -1,3 +1,4 @@
+import type { CarReply } from '../../domain/carReply';
 import type { TachometerFailure, TachometerReading } from '../../domain/tachometerSource';
 import { Esp32TachometerSource } from './esp32TachometerSource';
 import { FakeEsp32 } from './fakeEsp32';
@@ -5,13 +6,15 @@ import { FakeEsp32 } from './fakeEsp32';
 function setup(requestDevice: () => Promise<unknown>) {
   vi.stubGlobal('navigator', { bluetooth: { requestDevice } });
   const readings: TachometerReading[] = [];
+  const replies: CarReply[] = [];
   const failures: TachometerFailure[] = [];
   const source = new Esp32TachometerSource();
   const listener = {
     onReading: (reading: TachometerReading) => readings.push(reading),
+    onReply: (reply: CarReply) => replies.push(reply),
     onFailure: (failure: TachometerFailure) => failures.push(failure),
   };
-  return { source, listener, readings, failures };
+  return { source, listener, readings, replies, failures };
 }
 
 describe('Esp32TachometerSource', () => {
@@ -28,6 +31,16 @@ describe('Esp32TachometerSource', () => {
     esp32.sendTachometer(1, 0xbe, 0x06, 3);
     expect(readings).toEqual([{ kind: 'rpm', rpm: 1726, litLamps: 3 }]);
     await expect(source.readExchangeLog()).resolves.toEqual({ wakeUp: 'reveil 200 ms', latest: ' >C2 <C2' });
+  });
+
+  it('transmet la réponse de la voiture, brute et traduite', async () => {
+    const esp32 = new FakeEsp32();
+    const { source, listener, replies } = setup(async () => esp32);
+    await source.start(listener);
+    esp32.sendTachometer(1, 0xbe, 0x06, 3, 0x45, 0x23, 0x41, 0x0d, 0x50);
+    expect(replies).toEqual([
+      { atMs: expect.any(Number), raw: '41 0D 50', facts: [{ kind: 'measure', name: 'speed', value: 80 }] },
+    ]);
   });
 
   it('insiste quand les premières connexions échouent', async () => {

@@ -1,13 +1,18 @@
+const flat = (y: number) => `9,${y} 15,${y - 6} 45,${y - 6} 51,${y} 45,${y + 6} 15,${y + 6}`;
+const tall = (x: number, y: number) =>
+  `${x},${y} ${x + 6},${y + 6} ${x + 6},${y + 33} ${x},${y + 39} ${x - 6},${y + 33} ${x - 6},${y + 6}`;
+
 const SEGMENTS = {
-  a: '12,4 48,4 42,12 18,12',
-  b: '52,8 52,46 48,50 44,45 44,15',
-  c: '52,92 52,54 48,50 44,55 44,85',
-  d: '12,96 48,96 42,88 18,88',
-  e: '8,92 8,54 12,50 16,55 16,85',
-  f: '8,8 8,46 12,50 16,45 16,15',
-  g: '14,50 18,46 42,46 46,50 42,54 18,54',
+  a: flat(7),
+  b: tall(53, 9),
+  c: tall(53, 52),
+  d: flat(93),
+  e: tall(7, 52),
+  f: tall(7, 9),
+  g: flat(50),
 };
 
+// Les lettres servent aux codes défaut : P0130, mais aussi U0100 ou P0A1F.
 const LIT_SEGMENTS: Record<string, string> = {
   '0': 'abcdef',
   '1': 'bc',
@@ -20,19 +25,38 @@ const LIT_SEGMENTS: Record<string, string> = {
   '8': 'abcdefg',
   '9': 'abcdfg',
   '-': 'g',
+  A: 'abcefg',
+  B: 'cdefg',
+  C: 'adef',
+  D: 'bcdeg',
+  E: 'adefg',
+  F: 'aefg',
+  P: 'abefg',
+  U: 'bcdef',
 };
+
+const DIGIT_WIDTH = 60;
+const DIGIT_PITCH = 72;
 
 interface Props {
   text: string;
   digits: number;
-  label: string;
+  /** Sans lui, l'afficheur est décoratif */
+  label?: string;
+  className?: string;
 }
 
-export function SevenSegmentDisplay({ text, digits, label }: Props) {
+export function SevenSegmentDisplay({ text, digits, label, className = '' }: Props) {
+  const accessibility = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true };
+
   return (
-    <svg className="seven-segment" viewBox={`0 0 ${digits * 60} 100`} role="img" aria-label={label}>
+    <svg
+      className={`seven-segment ${className}`}
+      viewBox={`0 0 ${(digits - 1) * DIGIT_PITCH + DIGIT_WIDTH} 100`}
+      {...accessibility}
+    >
       {[...text.padStart(digits)].map((character, position) => (
-        <g key={position} transform={`translate(${position * 60} 0)`}>
+        <g key={position} transform={`translate(${position * DIGIT_PITCH} 0)`}>
           {Object.entries(SEGMENTS).map(([name, points]) => {
             const isLit = LIT_SEGMENTS[character]?.includes(name) ?? false;
             return (

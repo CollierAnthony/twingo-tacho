@@ -7,11 +7,15 @@
 
 #include "adapters/maintenance_messages.h"
 #include "adapters/tachometer_frame.h"
+#include "domain/car_engine_source.h"
 #include "domain/elapsed_time.h"
+#include "domain/engine_monitor.h"
 #include "domain/exchange_log.h"
 #include "domain/firmware_update.h"
-#include "domain/kline_rpm_source.h"
-#include "domain/rpm_monitor.h"
+#include "domain/kline_car_link.h"
+#include "domain/measure_schedule.h"
+#include "domain/reply_outbox.h"
+#include "domain/request_pacing.h"
 #include "domain/shift_light.h"
 #include "domain/shift_settings.h"
 
@@ -33,6 +37,12 @@ class SimulatedCar : public KLineBus {
   explicit SimulatedCar(EcuKind kind) : kind(kind) {}
 
   uint16_t rpm = 850;
+  uint8_t coolant = 89 + 40;
+  std::vector<uint16_t> faults;
+  bool hidesItsList = false;       // ne répond qu'au régime, comme certains vieux calculateurs
+  double shortestPauseMs = 55;     // en dessous, il fait la sourde oreille
+  double shortestByteGapMs = 5;
+  int ignoredRequests = 0;
   bool hasEcho = true;
   bool corruptsReplies = false;
   bool refusesRequests = false;
@@ -65,7 +75,8 @@ class SimulatedCar : public KLineBus {
       advanceByte();
       return;
     }
-    if (request.empty()) { requestGap = gap; } else if (gap < 5 || gap > 20) { anomaly = "écart entre octets hors norme"; }
+    if (request.empty()) { requestGap = gap; isTooFast = false; } else if (gap > 20) { anomaly = "écart entre octets hors norme"; }
+    if (!request.empty() && gap < shortestByteGapMs) isTooFast = true;
     echo(byte);
     request.push_back(byte);
     advanceByte();
@@ -79,6 +90,7 @@ class SimulatedCar : public KLineBus {
     return next.byte;
   }
   void discardReceived() override { incoming.clear(); request.clear(); }
+  uint32_t clock() const { return static_cast<uint32_t>(nowMs); }
 
  private:
   struct Level { bool high; uint32_t ms; };
@@ -115,25 +127,55 @@ class SimulatedCar : public KLineBus {
     if (kind == EcuKind::Absent || !hasEcho) return;
     if (session && nowMs - lastActivity > 5000) session = false;
     const Bytes start = {0xC1, 0x33, 0xF1, 0x81, 0x66};
-    const Bytes askRpm = {0xC2, 0x33, 0xF1, 0x01, 0x0C, 0xF3};
     if (frame == start) {
       if (kind != EcuKind::Fast || !fastWakeUpSeen) return;
       fastWakeUpSeen = false; session = true; wakeUps++;
       return reply({0xC1, 0x8F, 0xEF});
     }
-    if (frame != askRpm) { anomaly = "message inattendu envoyé à la voiture"; return; }
     if (!session) return;
-    if (requestGap < 55) anomaly = "demande trop tôt après la réponse";
+    if (isTooFast || requestGap < shortestPauseMs) { ignoredRequests++; return; }
     if (refusesRequests) return reply({0x7F, 0x01, 0x12});
+    const Bytes question(frame.begin() + 3, frame.end() - 1);
+    answer(question);
+  }
+
+  // Une Twingo : peu de mesures, et la liste qui va avec.
+  void answer(const Bytes& question) {
+    if (question == Bytes{0x03}) {
+      size_t sent = 0;
+      do {
+        Bytes group = {0x43};
+        for (size_t i = 0; i < 3; i++, sent++) {
+          const uint16_t fault = sent < faults.size() ? faults[sent] : 0;
+          group.push_back(fault >> 8); group.push_back(fault & 0xFF);
+        }
+        reply(group);
+      } while (sent < faults.size());
+      return;
+    }
+    if (question[0] == 0x02) {
+      if (!faults.empty() && question[1] == 0x0C) reply({0x42, 0x0C, 0x00, 0x23, 0xA0});
+      return;
+    }
+    if (question[0] != 0x01) { anomaly = "question interdite"; return; }
     const unsigned quarters = rpm * 4u;
-    reply({0x41, 0x0C, uint8_t(quarters >> 8), uint8_t(quarters)});
+    switch (question[1]) {
+      case 0x0C: return reply({0x41, 0x0C, uint8_t(quarters >> 8), uint8_t(quarters)});
+      case 0x00: if (!hidesItsList) reply({0x41, 0x00, 0x98, 0x1A, 0x00, 0x00}); return;  // 01 04 05 0C 0D 0F
+      case 0x01: return reply({0x41, 0x01, uint8_t(faults.size()), 0, 0, 0});
+      case 0x04: return reply({0x41, 0x04, 0x80});
+      case 0x05: return reply({0x41, 0x05, coolant});
+      case 0x0D: return reply({0x41, 0x0D, 80});
+      case 0x0F: return reply({0x41, 0x0F, 61});
+      default: anomaly = "mesure absente de la liste";
+    }
   }
 
   EcuKind kind;
   std::deque<Level> levels;
   std::deque<Incoming> incoming;
   Bytes request;
-  bool session = false, fastWakeUpSeen = false, awaitingKeywordReply = false;
+  bool session = false, fastWakeUpSeen = false, awaitingKeywordReply = false, isTooFast = false;
   double idleMs = 0, lowMs = 0, idleBeforeLow = 0, requestGap = 0, lastActivity = 0;
 };
 
@@ -146,13 +188,19 @@ static void framesMatchTheStandard() {
   CHECK(kwp::extractPayload({}).empty());
 }
 
+const Bytes ASK_RPM = {0x01, 0x0C};
+
+static CarAnswer askRpm(KLineCarLink& link) { return link.ask(ASK_RPM); }
+
 static void readsRpm(EcuKind kind) {
   SimulatedCar car(kind);
-  KLineRpmSource source(car, KLineRpmSource::WakeUp::Slow);
-  for (uint16_t rpm : {0, 850, 1726, 3000, 5500, 6000}) {
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CarEngineSource engine(link);
+  for (const uint16_t rpm : {0, 850, 1726, 3000, 5500, 6000}) {
     car.rpm = rpm;
-    const RpmReading reading = source.read();
-    CHECK(reading.status == RpmStatus::Ok);
+    EngineReading reading;
+    do { reading = engine.read(car.clock()); } while (!reading.rpm);
+    CHECK(reading.status == EngineStatus::Ok);
     CHECK(reading.rpm == rpm);
   }
   CHECK(car.wakeUps == 1);
@@ -161,8 +209,8 @@ static void readsRpm(EcuKind kind) {
 
 static void reportsAnAbsentEcu() {
   SimulatedCar car(EcuKind::Absent);
-  KLineRpmSource source(car, KLineRpmSource::WakeUp::Slow);
-  CHECK(source.read().status == RpmStatus::EcuUnreachable);
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CHECK(askRpm(link).status == LinkStatus::Unreachable);
   CHECK(car.nowMs < 20000);
   std::printf("  calculateur muet : réponse en %.1f s\n", car.nowMs / 1000);
 }
@@ -170,58 +218,155 @@ static void reportsAnAbsentEcu() {
 static void reportsBadWiring() {
   SimulatedCar car(EcuKind::Fast);
   car.hasEcho = false;
-  KLineRpmSource source(car, KLineRpmSource::WakeUp::Slow);
-  CHECK(source.read().status == RpmStatus::EcuUnreachable);
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CHECK(askRpm(link).status == LinkStatus::Unreachable);
 }
 
 static void ignoresDamagedOrRefusedReplies() {
   SimulatedCar car(EcuKind::Fast);
-  KLineRpmSource source(car, KLineRpmSource::WakeUp::Slow);
-  CHECK(source.read().status == RpmStatus::Ok);
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CarEngineSource engine(link);
+  CHECK(engine.read(0).status == EngineStatus::Ok);
   car.corruptsReplies = true;
-  CHECK(source.read().status == RpmStatus::NoData);
+  CHECK(engine.read(0).status == EngineStatus::NoReply);
   car.corruptsReplies = false;
-  CHECK(source.read().status == RpmStatus::Ok);
+  CHECK(engine.read(0).status == EngineStatus::Ok);
   car.refusesRequests = true;
-  CHECK(source.read().status == RpmStatus::NoData);
+  const EngineReading refused = engine.read(0);
+  CHECK(refused.status == EngineStatus::NoReply && refused.replies.empty());
 }
 
 static void recoversAfterIgnitionOff(EcuKind kind) {
   SimulatedCar car(kind);
-  KLineRpmSource source(car, KLineRpmSource::WakeUp::Slow);
-  CHECK(source.read().status == RpmStatus::Ok);
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CHECK(askRpm(link).status == LinkStatus::Ok);
   car.ignitionOff();
-  CHECK(source.read().status == RpmStatus::NoData);
-  CHECK(source.read().status == RpmStatus::NoData);
-  CHECK(source.read().status == RpmStatus::EcuUnreachable);
+  for (int i = 0; i < 3; i++) CHECK(askRpm(link).status == LinkStatus::NoReply);
+  CHECK(askRpm(link).status == LinkStatus::Unreachable);
   car.ignitionOn(kind);
   const double before = car.nowMs;
-  CHECK(source.read().status == RpmStatus::Ok);
+  CHECK(askRpm(link).status == LinkStatus::Ok);
   std::printf("  reprise après coupure du contact : %.2f s\n", (car.nowMs - before) / 1000);
   CHECK(car.nowMs - before < 3000);
   CHECK(car.anomaly.empty());
 }
 
-static void measuresReadingRate() {
-  SimulatedCar car(EcuKind::Fast);
-  KLineRpmSource source(car, KLineRpmSource::WakeUp::Slow);
-  source.read();
+static double readingsPerSecond(SimulatedCar& car, CarEngineSource& engine, int count) {
   const double before = car.nowMs;
-  for (int i = 0; i < 100; i++) source.read();
-  std::printf("  cadence simulée : %.1f lectures par seconde\n", 100 / ((car.nowMs - before) / 1000));
+  for (int i = 0; i < count; i++) engine.read(car.clock());
+  return count / ((car.nowMs - before) / 1000);
+}
+
+static void speedsUpOnlyIfTheCarFollows() {
+  SimulatedCar patient(EcuKind::Fast);
+  patient.shortestPauseMs = 10;
+  patient.shortestByteGapMs = 0;
+  KLineCarLink patientLink(patient, KLineCarLink::WakeUp::Slow);
+  CarEngineSource patientEngine(patientLink);
+  readingsPerSecond(patient, patientEngine, 200);
+  const double fast = readingsPerSecond(patient, patientEngine, 200);
+  CHECK(patient.ignoredRequests == 0);
+  CHECK(fast > 13);
+
+  SimulatedCar strict(EcuKind::Fast);
+  KLineCarLink strictLink(strict, KLineCarLink::WakeUp::Slow);
+  CarEngineSource strictEngine(strictLink);
+  readingsPerSecond(strict, strictEngine, 200);
+  const double normal = readingsPerSecond(strict, strictEngine, 200);
+  CHECK(strict.ignoredRequests == 1);  // un seul essai raté, puis plus jamais
+  CHECK(strict.wakeUps == 1);          // et le dialogue n'est pas perdu
+  CHECK(normal > 7);
+  std::printf("  cadence simulée : %.1f lectures par seconde, %.1f si la voiture suit\n", normal, fast);
 }
 
 static void triesTheOtherWakeUp() {
-  for (const auto preferred : {KLineRpmSource::WakeUp::Fast, KLineRpmSource::WakeUp::Slow}) {
+  for (const auto preferred : {KLineCarLink::WakeUp::Fast, KLineCarLink::WakeUp::Slow}) {
     for (const auto kind : {EcuKind::Fast, EcuKind::Slow}) {
       SimulatedCar car(kind);
-      KLineRpmSource source(car, preferred);
-      CHECK(source.read().status == RpmStatus::Ok);
-      if (kind == EcuKind::Slow && preferred == KLineRpmSource::WakeUp::Slow) {
+      KLineCarLink link(car, preferred);
+      CHECK(askRpm(link).status == LinkStatus::Ok);
+      if (kind == EcuKind::Slow && preferred == KLineCarLink::WakeUp::Slow) {
         std::printf("  première lecture sur la Twingo : %.1f s\n", car.nowMs / 1000);
       }
     }
   }
+}
+
+static size_t countRepliesTo(const std::vector<Bytes>& replies, uint8_t service, uint8_t pid) {
+  size_t count = 0;
+  for (const Bytes& reply : replies) count += reply.size() > 1 && reply[0] == service && reply[1] == pid;
+  return count;
+}
+
+static std::vector<Bytes> repliesDuring(SimulatedCar& car, CarEngineSource& engine, double durationMs) {
+  std::vector<Bytes> replies;
+  const double end = car.nowMs + durationMs;
+  while (car.nowMs < end) {
+    for (const Bytes& reply : engine.read(car.clock()).replies) replies.push_back(reply);
+  }
+  return replies;
+}
+
+static void readsOnlyWhatTheCarKnows() {
+  SimulatedCar car(EcuKind::Slow);
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CarEngineSource engine(link);
+  const auto replies = repliesDuring(car, engine, 30000);
+  CHECK(car.anomaly.empty());  // rien demandé hors de la liste
+  const size_t rpms = countRepliesTo(replies, 0x41, 0x0C);
+  const size_t speeds = countRepliesTo(replies, 0x41, 0x0D);
+  const size_t coolants = countRepliesTo(replies, 0x41, 0x05);
+  CHECK(rpms > replies.size() * 6 / 10);
+  CHECK(speeds > 25);
+  CHECK(coolants >= 4 && coolants <= 8);
+  CHECK(countRepliesTo(replies, 0x41, 0x0B) == 0);
+  CHECK(countRepliesTo(replies, 0x42, 0x0C) == 0);  // pas de défaut, pas de conditions à relire
+}
+
+static void favorsTheRpmNearTheShift() {
+  SimulatedCar car(EcuKind::Fast);
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CarEngineSource engine(link);
+  engine.watchRpmCloselyFrom(3650);
+  repliesDuring(car, engine, 10000);
+  car.rpm = 4500;
+  const auto replies = repliesDuring(car, engine, 20000);
+  CHECK(countRepliesTo(replies, 0x41, 0x0C) > replies.size() * 8 / 10);
+  CHECK(countRepliesTo(replies, 0x41, 0x0D) > 5);
+}
+
+static void getsByWithACarThatHidesItsList() {
+  SimulatedCar car(EcuKind::Fast);
+  car.hidesItsList = true;
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CarEngineSource engine(link);
+  const auto replies = repliesDuring(car, engine, 60000);
+  CHECK(countRepliesTo(replies, 0x41, 0x0C) == replies.size());
+  CHECK(replies.size() > 300);
+  CHECK(car.wakeUps == 1);
+  CHECK(car.anomaly.empty());
+}
+
+static void readsEveryFault() {
+  SimulatedCar car(EcuKind::Fast);
+  car.faults = {0x0130, 0x0301, 0x0505, 0x1234};
+  KLineCarLink link(car, KLineCarLink::WakeUp::Slow);
+  CarEngineSource engine(link);
+  const auto replies = repliesDuring(car, engine, 20000);
+  size_t groups = 0;
+  for (const Bytes& reply : replies) groups += reply[0] == 0x43;
+  CHECK(groups == 2);  // quatre défauts : deux réponses de trois
+  CHECK(countRepliesTo(replies, 0x42, 0x0C) == 1);
+  CHECK(car.wakeUps == 1);
+  CHECK(car.anomaly.empty());
+}
+
+static void outboxKeepsTheLatest() {
+  ReplyOutbox outbox;
+  CHECK(!outbox.take());
+  for (uint32_t i = 0; i < ReplyOutbox::CAPACITY + 2; i++) outbox.put({i, {0x41}});
+  CHECK(outbox.take()->atMs == 2);
+  CHECK(outbox.take()->atMs == 3);
 }
 
 static void logKeepsTheWakeUpAndTheLatest() {
@@ -247,6 +392,11 @@ static void framesForThePhone() {
   CHECK((encodeTachometerFrame(1726, 3) == TachometerFrame{1, 0xBE, 0x06, 3}));
   CHECK((encodeTachometerFrame(0, 0) == TachometerFrame{1, 0, 0, 0}));
   CHECK((encodeTachometerFrame(std::nullopt, 0) == TachometerFrame{0, 0, 0, 0}));
+  // Mêmes octets que dans tachometerFrame.spec.ts, côté appli.
+  const TimedReply speed{0x12345, {0x41, 0x0D, 0x50}};
+  CHECK((encodeTachometerFrame(1726, 3, speed) == TachometerFrame{1, 0xBE, 0x06, 3, 0x45, 0x23, 0x41, 0x0D, 0x50}));
+  const TimedReply tooLong{0, Bytes(40, 0x43)};
+  CHECK(encodeTachometerFrame(850, 0, tooLong).size() == MAX_TACHOMETER_FRAME_SIZE);
 }
 
 static size_t countLit(const Lamps& lamps) {
@@ -276,19 +426,39 @@ static void shiftLightFollowsTheRpm() {
   CHECK(countLit(light.update(std::nullopt, 500)) == 0);
 }
 
+static EngineReading rpmReading(uint16_t rpm) { return {EngineStatus::Ok, rpm, std::nullopt, {}}; }
+static EngineReading coolantReading(int celsius) { return {EngineStatus::Ok, std::nullopt, celsius, {}}; }
+static EngineReading failure(EngineStatus status) { return {status, std::nullopt, std::nullopt, {}}; }
+
 static void monitorForgetsOldValues() {
-  RpmMonitor monitor;
+  EngineMonitor monitor;
   CHECK(!monitor.currentRpm(0));
-  monitor.record({RpmStatus::Ok, 3000}, 1000);
+  monitor.record(rpmReading(3000), 1000);
   CHECK(monitor.currentRpm(1500) == 3000);
   CHECK(monitor.currentRpm(999) == 3000);
-  monitor.record({RpmStatus::NoData, 0}, 1600);
+  monitor.record(failure(EngineStatus::NoReply), 1600);
+  monitor.record(coolantReading(89), 1700);
   CHECK(monitor.currentRpm(1900) == 3000);  // un raté isolé ne fait pas clignoter
   CHECK(!monitor.currentRpm(2001));
-  monitor.record({RpmStatus::Ok, 3100}, 2100);
-  monitor.record({RpmStatus::EcuUnreachable, 0}, 2200);
+  monitor.record(rpmReading(3100), 2100);
+  monitor.record(failure(EngineStatus::Unreachable), 2200);
   CHECK(!monitor.currentRpm(2201));
-  CHECK(monitor.readingCount() == 4);
+}
+
+static void monitorKnowsAColdEngine() {
+  EngineMonitor monitor;
+  CHECK(!monitor.isCold());  // inconnue : on ne bride personne
+  monitor.record(coolantReading(20), 0);
+  CHECK(monitor.isCold());
+  monitor.record(coolantReading(59), 0);
+  CHECK(monitor.isCold());
+  monitor.record(coolantReading(60), 0);
+  CHECK(!monitor.isCold());
+  monitor.record(coolantReading(57), 0);
+  CHECK(!monitor.isCold());  // pas d'hésitation autour de 60
+  monitor.record(coolantReading(30), 0);
+  monitor.record(failure(EngineStatus::Unreachable), 0);
+  CHECK(!monitor.isCold());
 }
 
 // Retient ce qui est écrit, sans mémoire d'ESP32.
@@ -452,7 +622,7 @@ static void canBeCancelled() {
 
 static void shiftSettingsChangeTheThresholds() {
   const ShiftSettings road;
-  const ShiftSettings standstillTest{ShiftProfile::StandstillTest, road.shiftRpm};
+  const ShiftSettings standstillTest{ShiftProfile::StandstillTest, true, road.shiftRpm};
   ShiftLight light(thresholdsFor(road));
   CHECK(countLit(light.update(3200, 0)) == 0);
   light.use(thresholdsFor(standstillTest));
@@ -462,7 +632,7 @@ static void shiftSettingsChangeTheThresholds() {
 }
 
 static void theOtherLampsFollowTheShiftRpm() {
-  const ShiftSettings revvyEngine{ShiftProfile::Road, 7000};
+  const ShiftSettings revvyEngine{ShiftProfile::Road, true, 7000};
   ShiftLight light(thresholdsFor(revvyEngine));
   CHECK(countLit(light.update(5000, 0)) == 0);
   CHECK(countLit(light.update(6990, 0)) == 5);
@@ -470,9 +640,18 @@ static void theOtherLampsFollowTheShiftRpm() {
 
   // Des seuils trop proches se confondraient : un voyant ne s'éteint que 100 tr/min sous le sien.
   for (const uint16_t rpm : {MIN_SHIFT_RPM, DEFAULT_SHIFT_RPM, MAX_SHIFT_RPM}) {
-    const ShiftThresholds thresholds = thresholdsFor({ShiftProfile::Road, rpm});
+    const ShiftThresholds thresholds = thresholdsFor({ShiftProfile::Road, true, rpm});
     for (size_t i = 1; i < LAMP_COUNT; i++) CHECK(thresholds[i] > thresholds[i - 1] + 100);
   }
+}
+
+static void aColdEngineShiftsEarlier() {
+  const ShiftSettings road;
+  CHECK(thresholdsFor(road, false).back() == DEFAULT_SHIFT_RPM);
+  CHECK(thresholdsFor(road, true).back() == COLD_SHIFT_RPM);
+  CHECK(thresholdsFor({ShiftProfile::Road, false, 5000}, true).back() == 5000);
+  CHECK(thresholdsFor({ShiftProfile::Road, true, 3200}, true).back() == 3200);  // jamais plus tard
+  CHECK(thresholdsFor({ShiftProfile::StandstillTest, true, 5000}, true).back() == 3200);
 }
 
 static void maintenanceMessages() {
@@ -497,7 +676,12 @@ static void maintenanceMessages() {
   CHECK(!decodeMaintenanceCommand(tooLow, 3));
   CHECK(!decodeMaintenanceCommand(tooHigh, 3));
   CHECK(!decodeMaintenanceCommand(rpm7000, 2));
-  CHECK(describeDevice("voiture", "v3", {ShiftProfile::StandstillTest, 7000}) == "voiture\nv3\n1\n7000");
+  const uint8_t unprotect[] = {0x05, 0x00};
+  const auto coldChoice = decodeMaintenanceCommand(unprotect, 2);
+  CHECK(coldChoice && coldChoice->kind == MaintenanceCommand::Kind::ChooseColdProtection && !coldChoice->protectsColdEngine);
+  const uint8_t nonsense[] = {0x05, 0x02};
+  CHECK(!decodeMaintenanceCommand(nonsense, 2));
+  CHECK(describeDevice("voiture", "v3", {ShiftProfile::StandstillTest, true, 7000}) == "voiture\nv3\n1\n7000\n1");
   CHECK((encodeUpdateStatus({UpdatePhase::Failed, UpdateFailure::InvalidProgram}) == std::array<uint8_t, 2>{4, 5}));
 }
 
@@ -510,12 +694,18 @@ int main() {
   ignoresDamagedOrRefusedReplies();
   recoversAfterIgnitionOff(EcuKind::Fast);
   recoversAfterIgnitionOff(EcuKind::Slow);
-  measuresReadingRate();
+  speedsUpOnlyIfTheCarFollows();
   triesTheOtherWakeUp();
+  readsOnlyWhatTheCarKnows();
+  favorsTheRpmNearTheShift();
+  getsByWithACarThatHidesItsList();
+  readsEveryFault();
+  outboxKeepsTheLatest();
   logKeepsTheWakeUpAndTheLatest();
   framesForThePhone();
   shiftLightFollowsTheRpm();
   monitorForgetsOldValues();
+  monitorKnowsAColdEngine();
   installsACompleteProgram();
   nothingIsWrittenWithoutTheButton();
   aStrangerCannotInterfere();
@@ -525,6 +715,7 @@ int main() {
   canBeCancelled();
   shiftSettingsChangeTheThresholds();
   theOtherLampsFollowTheShiftRpm();
+  aColdEngineShiftsEarlier();
   maintenanceMessages();
   std::printf("%d vérifications, tout est bon\n", checks);
 }
