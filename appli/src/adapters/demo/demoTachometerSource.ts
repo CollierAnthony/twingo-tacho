@@ -1,17 +1,17 @@
 import type { ExchangeLog, TachometerListener, TachometerSource } from '../../domain/tachometerSource';
 
 const READING_INTERVAL_MS = 125; // la cadence attendue de la voiture : 8 lectures par seconde
-const LAMP_THRESHOLDS = [4000, 4400, 4700, 5000, 5250, 5500];
+const LAMP_THRESHOLDS = [3650, 4000, 4250, 4550, 4750, 5000];
 
 // Ralenti, trois rapports, puis retour au ralenti.
 const DRIVE: readonly (readonly [atMs: number, rpm: number])[] = [
   [0, 850],
   [1500, 850],
-  [5000, 5700],
+  [5000, 5200],
   [5500, 3200],
-  [10500, 5700],
+  [10500, 5200],
   [11000, 3900],
-  [17500, 5700],
+  [17500, 5200],
   [21000, 850],
 ];
 const DRIVE_DURATION_MS = 21000;

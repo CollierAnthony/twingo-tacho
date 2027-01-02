@@ -38,7 +38,7 @@ export function ShiftSettingsPanel({ settings, control: { hasFailed, chooseProfi
         <label className="shift-settings__rpm">
           <span>
             <strong>Passer la vitesse à</strong>
-            <span className="shift-settings__description">Un peu avant la zone rouge de la voiture.</span>
+            <span className="shift-settings__description">Environ 500 tr/min avant le rupteur de la voiture.</span>
           </span>
           <select
             className="shift-settings__select"

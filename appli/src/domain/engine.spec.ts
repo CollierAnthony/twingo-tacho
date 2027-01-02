@@ -2,6 +2,7 @@ import { scaleMaxRpm } from './engine';
 
 describe('scaleMaxRpm', () => {
   it.each([
+    [5000, 6000],
     [5500, 6000],
     [5600, 7000],
     [7000, 8000],
