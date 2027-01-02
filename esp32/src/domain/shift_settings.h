@@ -16,7 +16,8 @@ enum class ShiftProfile : uint8_t {
 
 constexpr uint16_t MIN_SHIFT_RPM = 3000;
 constexpr uint16_t MAX_SHIFT_RPM = 9000;
-constexpr uint16_t DEFAULT_SHIFT_RPM = 5500;  // la Twingo 1.2 de 60 ch
+// La Twingo 1.2 de 60 ch coupe à 5500 : il faut le temps de réagir avant.
+constexpr uint16_t DEFAULT_SHIFT_RPM = 5000;
 
 struct ShiftSettings {
   ShiftProfile profile = ShiftProfile::Road;

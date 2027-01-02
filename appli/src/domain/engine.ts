@@ -11,7 +11,7 @@ export interface Engine {
 // pour que les LED et le téléphone ne se contredisent jamais.
 export const TWINGO_60: Engine = {
   name: 'Twingo 1.2 60 ch',
-  shiftRpm: 5500,
+  shiftRpm: 5000, // elle coupe à 5500
   lampColors: ['green', 'green', 'green', 'orange', 'orange', 'red'],
 };
 

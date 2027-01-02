@@ -28,7 +28,7 @@ Leurs seuils se règlent dans l'appli, bouton « Réglages » (`shift_settings.h
 
 | Réglage | Seuils |
 |---|---|
-| Route | le dernier au régime choisi, de 3000 à 9000 tr/min (5500 au départ). Les autres s'en déduisent, à partir de 73 % |
+| Route | le dernier au régime choisi, de 3000 à 9000 tr/min (5000 au départ, la Twingo coupe à 5500). Les autres s'en déduisent, à partir de 73 % |
 | Test à l'arrêt | 1200 à 3200 tr/min, quelle que soit la voiture |
 
 L'ESP32 retient ces choix, même après une coupure de courant ou une mise à jour.
