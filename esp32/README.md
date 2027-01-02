@@ -24,14 +24,14 @@ fenêtre, puis Upload. La version affichée est alors « locale ».
 - Tout éteint : moteur entendu, sous le premier seuil.
 - Tout clignote : passe la vitesse.
 
-Leurs seuils se choisissent dans l'appli, bouton « Réglages » (`shift_profile.h`) :
+Leurs seuils se règlent dans l'appli, bouton « Réglages » (`shift_settings.h`) :
 
 | Réglage | Seuils |
 |---|---|
-| Route | 4000 à 5500 tr/min |
-| Test à l'arrêt | 1200 à 3200 tr/min |
+| Route | le dernier au régime choisi, de 3000 à 9000 tr/min (5000 au départ, la Twingo coupe à 5500). Les autres s'en déduisent, à partir de 73 % |
+| Test à l'arrêt | 1200 à 3200 tr/min, quelle que soit la voiture |
 
-L'ESP32 retient ce choix, même après une coupure de courant ou une mise à jour.
+L'ESP32 retient ces choix, même après une coupure de courant ou une mise à jour.
 
 ## Ce qui passe en Bluetooth
 
@@ -54,7 +54,7 @@ Service `b7e20001-…` : c'est le seul où un téléphone peut écrire.
 
 | Caractéristique | Contenu |
 |---|---|
-| `b7e20002-…` | nom du programme, version, réglage des voyants, un par ligne |
+| `b7e20002-…` | nom du programme, version, type de voyants, régime où passer la vitesse, un par ligne |
 | `b7e20003-…` | commandes, et avancement de la mise à jour (`maintenance_messages.h`) |
 | `b7e20004-…` | le nouveau programme, morceau par morceau |
 

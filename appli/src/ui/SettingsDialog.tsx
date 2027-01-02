@@ -1,21 +1,23 @@
 import type { ProgramUpdate } from '../application/useProgramUpdate';
-import type { ShiftProfileChoice } from '../application/useShiftProfile';
+import type { ShiftSettingsControl } from '../application/useShiftSettings';
 import { Modal } from './Modal';
 import { ProgramPanel } from './ProgramPanel';
-import { ShiftProfilePanel } from './ShiftProfilePanel';
+import { ShiftSettingsPanel } from './ShiftSettingsPanel';
 
 interface Props {
-  shiftProfile: ShiftProfileChoice;
+  shiftSettings: ShiftSettingsControl;
   update: ProgramUpdate;
   onClose(): void;
 }
 
-export function SettingsDialog({ shiftProfile, update, onClose }: Props) {
+export function SettingsDialog({ shiftSettings, update, onClose }: Props) {
   const isInstalling = update.installation.status !== 'none';
 
   return (
     <Modal title="Réglages de l’ESP32" onClose={onClose}>
-      {shiftProfile.current && !isInstalling && <ShiftProfilePanel choice={shiftProfile} />}
+      {shiftSettings.current && !isInstalling && (
+        <ShiftSettingsPanel settings={shiftSettings.current} control={shiftSettings} />
+      )}
       <ProgramPanel update={update} />
     </Modal>
   );
