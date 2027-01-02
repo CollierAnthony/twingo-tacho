@@ -45,6 +45,9 @@ class Commands : public BLECharacteristicCallbacks {
       case MaintenanceCommand::Kind::ChooseShiftRpm:
         change([&](ShiftSettings& settings) { settings.shiftRpm = command->shiftRpm; });
         break;
+      case MaintenanceCommand::Kind::ChooseColdProtection:
+        change([&](ShiftSettings& settings) { settings.protectsColdEngine = command->protectsColdEngine; });
+        break;
     }
   }
 

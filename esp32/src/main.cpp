@@ -65,28 +65,31 @@ void loop() {
 #include "adapters/led_bar.h"
 #include "adapters/ota_firmware_storage.h"
 #include "adapters/shift_settings_memory.h"
+#include "domain/engine_monitor.h"
 #include "domain/exchange_log.h"
 #include "domain/firmware_update.h"
-#include "domain/rpm_monitor.h"
+#include "domain/reply_outbox.h"
 #include "domain/shift_light.h"
 #include "domain/shift_settings.h"
 
 // Deux tâches en parallèle, pour que les LED et le téléphone restent fluides
 // pendant que l'ESP32 attend la voiture :
-//   readEngine   demande le régime en continu
+//   readEngine   interroge la voiture en continu
 //   loop         anime les LED, prévient le téléphone et suit les mises à jour
 
 ExchangeLog exchangeLog;
 
 #if defined(RPM_FROM_CAR)
 #include "adapters/uart_kline_bus.h"
-#include "domain/kline_rpm_source.h"
+#include "domain/car_engine_source.h"
+#include "domain/kline_car_link.h"
 UartKLineBus bus(KLINE_RX_PIN, KLINE_TX_PIN, exchangeLog);
-KLineRpmSource engine(bus, KLineRpmSource::WakeUp::Slow);
+KLineCarLink car(bus, KLineCarLink::WakeUp::Slow);
+CarEngineSource engine(car);
 constexpr uint32_t PAUSE_BETWEEN_READINGS_MS = 1;  // le protocole impose déjà ses pauses
 #else
-#include "adapters/potentiometer_rpm_source.h"
-PotentiometerRpmSource engine(POTENTIOMETER_PIN);
+#include "adapters/potentiometer_engine_source.h"
+PotentiometerEngineSource engine(POTENTIOMETER_PIN);
 constexpr uint32_t PAUSE_BETWEEN_READINGS_MS = 100;
 #endif
 
@@ -112,7 +115,8 @@ constexpr uint32_t PAUSE_BEFORE_RESTART_MS = 1000;
 std::atomic<ShiftSettings> shiftSettings{ShiftSettings{}};
 ShiftSettingsMemory shiftSettingsMemory;
 
-RpmMonitor monitor;
+EngineMonitor monitor;
+ReplyOutbox outbox;
 ShiftLight shiftLight(thresholdsFor(ShiftSettings{}));
 LedBar ledBar(LAMP_PINS);
 BluetoothTachometer bluetoothTachometer(exchangeLog);
@@ -130,35 +134,40 @@ void readEngine(void*) {
       delay(PAUSE_DURING_UPDATE_MS);
       continue;
     }
-    const RpmReading reading = engine.read();
-    monitor.record(reading, millis());
+    const EngineReading reading = engine.read(millis());
+    const uint32_t nowMs = millis();
+    monitor.record(reading, nowMs);
+    for (const Bytes& reply : reading.replies) {
+      outbox.put({nowMs, reply});
+    }
     delay(PAUSE_BETWEEN_READINGS_MS);
   }
 }
 
 void followShiftSettings() {
-  static ShiftSettings applied;
+  static ShiftSettings saved = shiftSettings;
 
   const ShiftSettings chosen = shiftSettings;
-  if (chosen == applied) {
-    return;
+  if (!(chosen == saved)) {
+    shiftSettingsMemory.save(chosen);
+    saved = chosen;
   }
-  applied = chosen;
-  shiftLight.use(thresholdsFor(chosen));
-  shiftSettingsMemory.save(chosen);
+  const ShiftThresholds thresholds = thresholdsFor(chosen, monitor.isCold());
+  shiftLight.use(thresholds);
+#if defined(RPM_FROM_CAR)
+  engine.watchRpmCloselyFrom(thresholds.front());
+#endif
 }
 
 void publishTachometer(uint32_t nowMs) {
-  static uint32_t publishedReadings = 0;
   static uint32_t publishedAtMs = 0;
 
   const std::optional<uint16_t> rpm = monitor.currentRpm(nowMs);
   ledBar.show(shiftLight.update(rpm, nowMs));
 
-  const uint32_t readings = monitor.readingCount();
-  if (readings != publishedReadings || nowMs - publishedAtMs >= MAX_SILENCE_MS) {
-    bluetoothTachometer.publish(encodeTachometerFrame(rpm, shiftLight.litLamps()));
-    publishedReadings = readings;
+  const std::optional<TimedReply> reply = outbox.take();
+  if (reply || nowMs - publishedAtMs >= MAX_SILENCE_MS) {
+    bluetoothTachometer.publish(encodeTachometerFrame(rpm, shiftLight.litLamps(), reply));
     publishedAtMs = nowMs;
   }
 }
